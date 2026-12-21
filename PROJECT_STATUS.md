@@ -4,7 +4,7 @@
 **Project Location:** `C:\Users\nanin\.gemini\antigravity\scratch\smart-dairy`  
 **GitHub Repository:** `https://github.com/nandhishspeakes45-dev/smart-dairy`  
 **Current Branch:** `develop`  
-**Current Phase:** Milestone 6 — Delivery Portal (Next)
+**Current Phase:** Milestone 7 — Business Operations (Next)
 
 ---
 
@@ -17,20 +17,19 @@
 - [x] **Milestone 3:** Super Admin portal *(Code & Tests Verified)*
 - [x] **Milestone 4:** Customer portal *(Code & Tests Verified)*
 - [x] **Milestone 5:** Farmer portal (Telugu, English, Hindi) *(Code & Tests Verified)*
-- [ ] **Milestone 6:** Delivery portal *(Next)*
-- [ ] **Milestone 7:** Business operations (Combos, Discounts, Reports, Audit Logs)
+- [x] **Milestone 6:** Delivery portal *(Code & Tests Verified)*
+- [ ] **Milestone 7:** Business operations (Combos, Discounts, Reports, Audit Logs) *(Next)*
 
 ---
 
 ## Completed Modules
 
-- **Milestone 1–4:** Foundation, Auth/RBAC, Super Admin Portal, Customer Storefront/Cart/Checkout/Orders/Subscriptions.
-- **Milestone 5:** `/api/v1/farmer/*` (`dashboard`, `profile`, `products`, `stock`), static zero-cost `farmerI18n.ts` dictionaries (English, తెలుగు, हिन्दी), Super Admin product activation control, and full multilingual `/farmer` portal.
+- **Milestone 1–5:** Foundation, Auth/RBAC, Super Admin Portal, Customer Storefront/Cart/Checkout/Orders/Subscriptions, Multilingual Farmer Portal (EN/తెలుగు/हिन्दी).
+- **Milestone 6:** `/api/v1/delivery/*` (privacy-scoped assigned orders, `OUT_FOR_DELIVERY` / `DELIVERED` + COD collection tracking), `/api/v1/admin/delivery-partners` & order assignment, and full `/delivery` mobile-first portal.
 
 ## Pending Modules
 
-- Milestone 6: Delivery Portal (Assigned orders, minimal customer delivery address info, `OUT_FOR_DELIVERY` / `DELIVERED` updates, delivery history, plus Admin delivery partner creation/assignment)
-- Milestone 7: Combo Offers, Discounts, Sales & Profit Reports, Audit Logs
+- Milestone 7: Combo Offers, Coupon Discounts (no unintended stacking or negative prices), Business Expenses, Sales/Profit Reports (with CSV download), and complete Audit Logs.
 
 ---
 
@@ -42,6 +41,5 @@
 
 ## Next Development Task
 
-1. Build **Milestone 6: Delivery Portal** and Admin Delivery Assignment.
-2. Build **Milestone 7: Combo Offers, Discounts, Reports & Audit Logs**.
-3. Push all verified milestone commits to `origin/develop`.
+1. Build **Milestone 7: Business Operations** (Combos, Coupons/Discounts, Expenses, Sales & Profit Reports).
+2. Run full test suite & build, then push all commits to `origin/develop`.

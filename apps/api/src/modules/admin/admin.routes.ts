@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../db/pool.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js';
+import { hashPassword } from '../../utils/auth.js';
 import { calculateProductMargin, slugify } from '../../utils/pricing.js';
 
 export const adminRouter = Router();
@@ -644,9 +645,11 @@ adminRouter.get('/orders', async (_req, res) => {
 
   try {
     const result = await db.query(
-      `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+      `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email,
+              dp.full_name AS delivery_partner_name
        FROM orders o
        JOIN users u ON u.id = o.customer_id
+       LEFT JOIN users dp ON dp.id = o.assigned_delivery_id
        ORDER BY o.created_at DESC
        LIMIT 100`,
     );
@@ -657,6 +660,178 @@ adminRouter.get('/orders', async (_req, res) => {
       success: false,
       error: { code: 'INTERNAL_ERROR', message: 'Failed to load orders.' },
     });
+  }
+});
+
+// GET /api/v1/admin/delivery-partners
+adminRouter.get('/delivery-partners', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT u.id, u.full_name, u.email, u.phone, u.status,
+              dp.vehicle_type, dp.assigned_zone, dp.is_available
+       FROM users u
+       JOIN delivery_profiles dp ON dp.user_id = u.id
+       WHERE u.role = 'DELIVERY'
+       ORDER BY u.created_at DESC`,
+    );
+    res.json({ success: true, data: { partners: result.rows } });
+  } catch (err) {
+    console.error('List delivery partners error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load delivery partners.' },
+    });
+  }
+});
+
+// POST /api/v1/admin/delivery-partners
+const createDeliveryPartnerSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().toLowerCase(),
+  phone: z.string().trim().min(8).max(20),
+  password: z.string().min(8).max(100),
+  vehicleType: z.string().trim().min(2).max(50).default('Two-Wheeler'),
+  assignedZone: z.string().trim().min(2).max(100).default('Kuppam Central'),
+});
+
+adminRouter.post('/delivery-partners', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createDeliveryPartnerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: parsed.error.issues[0]?.message || 'Invalid delivery partner details.',
+      },
+    });
+    return;
+  }
+
+  const input = parsed.data;
+  const client = await db.connect();
+
+  try {
+    const existing = await client.query('SELECT id FROM users WHERE email = $1', [input.email]);
+    if (existing.rows.length > 0) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'EMAIL_EXISTS', message: 'Email is already registered.' },
+      });
+      return;
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    await client.query('BEGIN');
+
+    const userRes = await client.query<{ id: string }>(
+      `INSERT INTO users (full_name, email, phone, password_hash, role, status)
+       VALUES ($1, $2, $3, $4, 'DELIVERY', 'ACTIVE')
+       RETURNING id`,
+      [input.fullName, input.email, input.phone, passwordHash],
+    );
+
+    const userId = userRes.rows[0].id;
+    await client.query(
+      `INSERT INTO delivery_profiles (user_id, vehicle_type, assigned_zone, is_available)
+       VALUES ($1, $2, $3, TRUE)`,
+      [userId, input.vehicleType, input.assignedZone],
+    );
+
+    await writeAuditLog(client, req, 'DELIVERY_PARTNER_CREATED', 'delivery_partner', userId, {
+      email: input.email,
+      assignedZone: input.assignedZone,
+    });
+
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { partnerId: userId } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create delivery partner error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not create delivery partner.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// PATCH /api/v1/admin/orders/:id/assign-delivery
+const assignDeliverySchema = z.object({
+  deliveryPartnerId: z.string().uuid().nullable(),
+});
+
+adminRouter.patch('/orders/:id/assign-delivery', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = assignDeliverySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid delivery partner ID.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    if (parsed.data.deliveryPartnerId) {
+      const partner = await client.query(
+        `SELECT id FROM users WHERE id = $1 AND role = 'DELIVERY' AND status = 'ACTIVE'`,
+        [parsed.data.deliveryPartnerId],
+      );
+      if (partner.rows.length === 0) {
+        await client.query('ROLLBACK');
+        res.status(404).json({
+          success: false,
+          error: { code: 'PARTNER_NOT_FOUND', message: 'Active delivery partner not found.' },
+        });
+        return;
+      }
+    }
+
+    const updated = await client.query(
+      `UPDATE orders
+       SET assigned_delivery_id = $1,
+           order_status = CASE WHEN order_status = 'PLACED' AND $1 IS NOT NULL THEN 'CONFIRMED' ELSE order_status END,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *`,
+      [parsed.data.deliveryPartnerId, req.params.id],
+    );
+
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found.' },
+      });
+      return;
+    }
+
+    await writeAuditLog(client, req, 'ORDER_DELIVERY_ASSIGNED', 'order', String(req.params.id), {
+      deliveryPartnerId: parsed.data.deliveryPartnerId,
+    });
+
+    await client.query('COMMIT');
+    res.json({ success: true, data: { order: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Assign delivery error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not assign delivery partner.' },
+    });
+  } finally {
+    client.release();
   }
 });
 

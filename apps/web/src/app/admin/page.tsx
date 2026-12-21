@@ -5,10 +5,13 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { SystemHealthBadge } from '@/components/SystemHealthBadge';
 import {
   adjustProductStock,
+  assignOrderDeliveryPartner,
   createAdminCategory,
+  createAdminDeliveryPartner,
   createAdminProduct,
   fetchAdminAuditLogs,
   fetchAdminCategories,
+  fetchAdminDeliveryPartners,
   fetchAdminFarmers,
   fetchAdminOrders,
   fetchAdminOverview,
@@ -18,13 +21,14 @@ import {
   updateFarmerVerification,
   updateProductPricing,
   type AdminCategory,
+  type AdminDeliveryPartner,
   type AdminFarmer,
   type AdminOrder,
   type AdminProduct,
   type AuditLogItem,
 } from '@/lib/api';
 
-type AdminTab = 'overview' | 'farmers' | 'categories' | 'products' | 'orders' | 'audit';
+type AdminTab = 'overview' | 'farmers' | 'categories' | 'products' | 'orders' | 'delivery' | 'audit';
 
 export default function AdminPortalPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -37,7 +41,16 @@ export default function AdminPortalPage() {
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [partners, setPartners] = useState<AdminDeliveryPartner[]>([]);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
+
+  // Delivery partner form
+  const [dpName, setDpName] = useState('');
+  const [dpEmail, setDpEmail] = useState('');
+  const [dpPhone, setDpPhone] = useState('');
+  const [dpPassword, setDpPassword] = useState('');
+  const [dpVehicle, setDpVehicle] = useState('Two-Wheeler');
+  const [dpZone, setDpZone] = useState('Kuppam Central');
 
   // Category form
   const [catName, setCatName] = useState('');
@@ -59,12 +72,13 @@ export default function AdminPortalPage() {
     setLoading(true);
     setError(null);
     try {
-      const [ov, fa, ca, pr, or, au] = await Promise.all([
+      const [ov, fa, ca, pr, or, dp, au] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminFarmers(),
         fetchAdminCategories(),
         fetchAdminProducts(),
         fetchAdminOrders(),
+        fetchAdminDeliveryPartners(),
         fetchAdminAuditLogs(),
       ]);
       setOverview(ov);
@@ -72,6 +86,7 @@ export default function AdminPortalPage() {
       setCategories(ca.categories);
       setProducts(pr.products);
       setOrders(or.orders);
+      setPartners(dp.partners);
       setLogs(au.logs);
       if (ca.categories.length > 0 && !prodCatId) {
         setProdCatId(ca.categories[0].id);
@@ -168,6 +183,30 @@ export default function AdminPortalPage() {
     }
   }
 
+  async function handleCreateDeliveryPartner(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await createAdminDeliveryPartner({
+        fullName: dpName,
+        email: dpEmail,
+        phone: dpPhone,
+        password: dpPassword,
+        vehicleType: dpVehicle,
+        assignedZone: dpZone,
+      });
+      setDpName('');
+      setDpEmail('');
+      setDpPhone('');
+      setDpPassword('');
+      setNotice('Delivery partner account created.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create delivery partner.');
+    }
+  }
+
   const previewMargin = Number(prodSelling || 0) - Number(prodPurchase || 0);
 
   return (
@@ -195,6 +234,7 @@ export default function AdminPortalPage() {
                 ['categories', `Categories (${categories.length})`],
                 ['products', `Products & Pricing (${products.length})`],
                 ['orders', `Orders (${orders.length})`],
+                ['delivery', `Delivery Team (${partners.length})`],
                 ['audit', 'Audit Logs'],
               ] as const
             ).map(([key, label]) => (
@@ -552,24 +592,134 @@ export default function AdminPortalPage() {
                         {o.payment_status})
                       </p>
                     </div>
-                    <select
-                      value={o.order_status}
-                      onChange={(e) =>
-                        void updateAdminOrderStatus(o.id, e.target.value).then(loadData)
-                      }
-                      className="rounded-lg border border-[var(--sd-border)] bg-white px-3 py-1.5 text-xs font-semibold"
-                    >
-                      {['PLACED', 'CONFIRMED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'].map(
-                        (st) => (
-                          <option key={st} value={st}>
-                            {st}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={o.assigned_delivery_id || ''}
+                        onChange={(e) =>
+                          void assignOrderDeliveryPartner(o.id, e.target.value || null).then(
+                            loadData,
+                          )
+                        }
+                        className="rounded-lg border border-[var(--sd-border)] bg-white px-3 py-1.5 text-xs font-semibold"
+                      >
+                        <option value="">Unassigned Rider</option>
+                        {partners.map((dp) => (
+                          <option key={dp.id} value={dp.id}>
+                            {dp.full_name} ({dp.assigned_zone})
                           </option>
-                        ),
-                      )}
-                    </select>
+                        ))}
+                      </select>
+                      <select
+                        value={o.order_status}
+                        onChange={(e) =>
+                          void updateAdminOrderStatus(o.id, e.target.value).then(loadData)
+                        }
+                        className="rounded-lg border border-[var(--sd-border)] bg-white px-3 py-1.5 text-xs font-semibold"
+                      >
+                        {['PLACED', 'CONFIRMED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'].map(
+                          (st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </div>
                   </div>
                 ))
               )}
+            </div>
+          )}
+
+          {/* DELIVERY TEAM TAB */}
+          {tab === 'delivery' && (
+            <div className="mt-6 grid gap-6 lg:grid-cols-3">
+              <form
+                onSubmit={handleCreateDeliveryPartner}
+                className="space-y-3 rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4"
+              >
+                <h2 className="text-sm font-bold text-[var(--sd-forest)]">Add Delivery Partner</h2>
+                <input
+                  type="text"
+                  required
+                  value={dpName}
+                  onChange={(e) => setDpName(e.target.value)}
+                  placeholder="Full Name"
+                  className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="email"
+                  required
+                  value={dpEmail}
+                  onChange={(e) => setDpEmail(e.target.value)}
+                  placeholder="Email address"
+                  className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={dpPhone}
+                  onChange={(e) => setDpPhone(e.target.value)}
+                  placeholder="Mobile number"
+                  className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={dpPassword}
+                  onChange={(e) => setDpPassword(e.target.value)}
+                  placeholder="Password (min 8 chars)"
+                  className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={dpVehicle}
+                    onChange={(e) => setDpVehicle(e.target.value)}
+                    placeholder="Vehicle"
+                    className="rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={dpZone}
+                    onChange={(e) => setDpZone(e.target.value)}
+                    placeholder="Zone"
+                    className="rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-[var(--sd-forest)] py-2 text-sm font-semibold text-white"
+                >
+                  Create Delivery Account
+                </button>
+              </form>
+
+              <div className="space-y-2 lg:col-span-2">
+                {partners.length === 0 ? (
+                  <p className="text-sm text-[var(--sd-muted)]">No delivery partners yet.</p>
+                ) : (
+                  partners.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--sd-border)] bg-white p-4"
+                    >
+                      <div>
+                        <p className="font-semibold text-[var(--sd-forest)]">{p.full_name}</p>
+                        <p className="text-xs text-[var(--sd-muted)]">
+                          {p.email} • {p.phone || 'No phone'} • {p.vehicle_type}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-[var(--sd-mint)] px-3 py-1 text-xs font-semibold text-[var(--sd-leaf)]">
+                        Zone: {p.assigned_zone}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           )}
 

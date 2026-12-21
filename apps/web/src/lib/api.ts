@@ -158,9 +158,22 @@ export interface AdminOrder {
   payment_method: string;
   payment_status: string;
   order_status: string;
+  assigned_delivery_id: string | null;
+  delivery_partner_name: string | null;
   total_amount: string;
   gross_profit: string;
   created_at: string;
+}
+
+export interface AdminDeliveryPartner {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  status: string;
+  vehicle_type: string;
+  assigned_zone: string;
+  is_available: boolean;
 }
 
 export interface AuditLogItem {
@@ -585,5 +598,66 @@ export function updateFarmerProductStock(productId: string, stockQuantity: numbe
   return apiRequest<{ product: unknown }>(`/api/v1/farmer/products/${productId}/stock`, {
     method: 'PATCH',
     body: JSON.stringify({ stockQuantity }),
+  });
+}
+
+// --- Admin Delivery Assignment & Delivery Portal APIs ---
+
+export function fetchAdminDeliveryPartners() {
+  return apiRequest<{ partners: AdminDeliveryPartner[] }>('/api/v1/admin/delivery-partners');
+}
+
+export function createAdminDeliveryPartner(payload: {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  vehicleType: string;
+  assignedZone: string;
+}) {
+  return apiRequest<{ partnerId: string }>('/api/v1/admin/delivery-partners', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function assignOrderDeliveryPartner(orderId: string, deliveryPartnerId: string | null) {
+  return apiRequest<{ order: AdminOrder }>(`/api/v1/admin/orders/${orderId}/assign-delivery`, {
+    method: 'PATCH',
+    body: JSON.stringify({ deliveryPartnerId }),
+  });
+}
+
+export interface DeliveryOrder {
+  id: string;
+  order_number: string;
+  customer_name: string;
+  customer_phone: string | null;
+  address_snapshot: CustomerAddress;
+  payment_method: 'COD' | 'MANUAL_UPI' | 'ONLINE';
+  payment_status: string;
+  order_status: string;
+  total_amount: string;
+  created_at: string;
+  updated_at: string;
+  items: {
+    product_name_snapshot: string;
+    unit_snapshot: string;
+    quantity: string;
+  }[];
+}
+
+export function fetchDeliveryOrders() {
+  return apiRequest<{ orders: DeliveryOrder[] }>('/api/v1/delivery/orders');
+}
+
+export function updateDeliveryOrderStatus(
+  orderId: string,
+  orderStatus: 'OUT_FOR_DELIVERY' | 'DELIVERED',
+  markCodPaid = false,
+) {
+  return apiRequest<{ order: unknown }>(`/api/v1/delivery/orders/${orderId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ orderStatus, markCodPaid }),
   });
 }

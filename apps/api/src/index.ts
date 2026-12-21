@@ -9,6 +9,7 @@ import { adminRouter } from './modules/admin/admin.routes.js';
 import { storeRouter } from './modules/store/store.routes.js';
 import { customerRouter } from './modules/customer/customer.routes.js';
 import { farmerRouter } from './modules/farmer/farmer.routes.js';
+import { deliveryRouter } from './modules/delivery/delivery.routes.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from './middleware/auth.js';
 
 const app = express();
@@ -44,6 +45,7 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/store', storeRouter);
 app.use('/api/v1/customer', customerRouter);
 app.use('/api/v1/farmer', farmerRouter);
+app.use('/api/v1/delivery', deliveryRouter);
 app.use('/api/v1/admin', adminRouter);
 
 // Role-based protected route verification endpoints
