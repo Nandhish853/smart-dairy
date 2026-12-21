@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-21  
 **Project Location:** `C:\Users\nanin\.gemini\antigravity\scratch\smart-dairy`  
-**GitHub Repository:** `https://github.com/nandhish/smart-dairy`  
+**GitHub Repository:** `https://github.com/nandhishspeakes45-dev/smart-dairy`  
 **Current Branch:** `develop`  
 **Current Phase:** Milestone 5 — Farmer Portal (Next)
 
@@ -45,5 +45,5 @@
 
 ## Next Development Task
 
-1. Push `develop` to `https://github.com/nandhish/smart-dairy.git`.
+1. Push `develop` to `https://github.com/nandhishspeakes45-dev/smart-dairy.git`.
 2. Build **Milestone 5: Farmer Portal** (Telugu, English, Hindi i18n, farmer profile, product availability & stock updates, incoming orders & earnings).
