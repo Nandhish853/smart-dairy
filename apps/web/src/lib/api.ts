@@ -269,3 +269,225 @@ export function updateAdminOrderStatus(orderId: string, orderStatus: string) {
 export function fetchAdminAuditLogs() {
   return apiRequest<{ logs: AuditLogItem[] }>('/api/v1/admin/audit-logs');
 }
+
+// --- Public Storefront APIs ---
+
+export interface StoreCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  parent_id: string | null;
+}
+
+export interface StoreProduct {
+  id: string;
+  category_id: string;
+  category_name: string;
+  category_slug: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  image_url: string | null;
+  unit_type: string;
+  custom_unit_label: string | null;
+  unit_quantity: string;
+  selling_price: string;
+  discount_price: string | null;
+  effective_price: string;
+  stock_quantity: string;
+  is_subscription_eligible: boolean;
+  status: 'ACTIVE' | 'OUT_OF_STOCK';
+}
+
+export function fetchStoreCategories() {
+  return apiRequest<{ categories: StoreCategory[] }>('/api/v1/store/categories');
+}
+
+export function fetchStoreProducts(params?: { categorySlug?: string; q?: string }) {
+  const sp = new URLSearchParams();
+  if (params?.categorySlug) sp.set('categorySlug', params.categorySlug);
+  if (params?.q) sp.set('q', params.q);
+  const qs = sp.toString();
+  return apiRequest<{ products: StoreProduct[] }>(`/api/v1/store/products${qs ? `?${qs}` : ''}`);
+}
+
+export function fetchStoreProduct(id: string) {
+  return apiRequest<{ product: StoreProduct }>(`/api/v1/store/products/${id}`);
+}
+
+// --- Customer Portal APIs ---
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  address_line1: string;
+  address_line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  is_default: boolean;
+}
+
+export interface CustomerCartItem {
+  product_id: string;
+  quantity: string | number;
+  name: string;
+  unit_type: string;
+  custom_unit_label: string | null;
+  unit_quantity: string;
+  effective_price: string;
+  stock_quantity: string;
+  status: string;
+}
+
+export interface CustomerOrderItem {
+  product_id: string | null;
+  product_name_snapshot: string;
+  unit_snapshot: string;
+  quantity: string;
+  unit_effective_price: string;
+  line_total: string;
+}
+
+export interface CustomerOrder {
+  id: string;
+  order_number: string;
+  address_snapshot: CustomerAddress;
+  payment_method: 'COD' | 'MANUAL_UPI' | 'ONLINE';
+  payment_status: string;
+  upi_reference: string | null;
+  order_status: string;
+  total_amount: string;
+  created_at: string;
+  items: CustomerOrderItem[];
+}
+
+export interface CustomerSubscriptionDelivery {
+  id: string;
+  scheduled_date: string;
+  status: 'SCHEDULED' | 'SKIPPED' | 'DELIVERED' | 'CANCELLED';
+}
+
+export interface CustomerSubscription {
+  id: string;
+  product_name: string;
+  unit_type: string;
+  custom_unit_label: string | null;
+  unit_quantity: string;
+  plan_type: 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+  monthly_mode: 'THIRTY_DAYS' | 'CALENDAR_MONTH';
+  delivery_pattern: 'EVERY_DAY' | 'SELECTED_DAYS';
+  selected_days: string[];
+  quantity: string;
+  locked_unit_price: string;
+  status: 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED';
+  start_date: string;
+  end_date: string;
+  address_label: string;
+  address_line1: string;
+  city: string;
+  deliveries: CustomerSubscriptionDelivery[];
+}
+
+export function fetchCustomerAddresses() {
+  return apiRequest<{ addresses: CustomerAddress[] }>('/api/v1/customer/addresses');
+}
+
+export function createCustomerAddress(payload: {
+  label: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault?: boolean;
+}) {
+  return apiRequest<{ address: CustomerAddress }>('/api/v1/customer/addresses', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCustomerAddress(id: string) {
+  return apiRequest<{ deleted: boolean }>(`/api/v1/customer/addresses/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchCustomerCart() {
+  return apiRequest<{ items: CustomerCartItem[] }>('/api/v1/customer/cart');
+}
+
+export function upsertCustomerCartItem(productId: string, quantity: number) {
+  return apiRequest<{ updated: boolean }>('/api/v1/customer/cart', {
+    method: 'PUT',
+    body: JSON.stringify({ productId, quantity }),
+  });
+}
+
+export function removeCustomerCartItem(productId: string) {
+  return apiRequest<{ removed: boolean }>(`/api/v1/customer/cart/${productId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchCustomerOrders() {
+  return apiRequest<{ orders: CustomerOrder[] }>('/api/v1/customer/orders');
+}
+
+export function placeCustomerOrder(payload: {
+  addressId: string;
+  paymentMethod: 'COD' | 'MANUAL_UPI';
+  upiReference?: string;
+  items?: { productId: string; quantity: number }[];
+}) {
+  return apiRequest<{ order: CustomerOrder }>('/api/v1/customer/orders', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchCustomerSubscriptions() {
+  return apiRequest<{ subscriptions: CustomerSubscription[] }>('/api/v1/customer/subscriptions');
+}
+
+export function createCustomerSubscription(payload: {
+  productId: string;
+  addressId: string;
+  planType: 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+  monthlyMode: 'THIRTY_DAYS' | 'CALENDAR_MONTH';
+  deliveryPattern: 'EVERY_DAY' | 'SELECTED_DAYS';
+  selectedDays: string[];
+  quantity: number;
+  startDate: string;
+  consentAccepted: true;
+}) {
+  return apiRequest<{ subscription: CustomerSubscription; scheduledCount: number }>(
+    '/api/v1/customer/subscriptions',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function updateSubscriptionStatus(id: string, status: 'ACTIVE' | 'PAUSED' | 'CANCELLED') {
+  return apiRequest<{ subscription: CustomerSubscription }>(
+    `/api/v1/customer/subscriptions/${id}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+export function skipSubscriptionDelivery(subscriptionId: string, deliveryId: string) {
+  return apiRequest<{ delivery: CustomerSubscriptionDelivery }>(
+    `/api/v1/customer/subscriptions/${subscriptionId}/skip`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ deliveryId }),
+    },
+  );
+}

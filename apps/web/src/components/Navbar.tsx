@@ -4,18 +4,22 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useAuth } from '@/components/AuthContext';
+import { useCart } from '@/components/CartContext';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Customer Store' },
-  { href: '/farmer', label: 'Farmer Portal' },
-  { href: '/admin', label: 'Super Admin' },
-  { href: '/delivery', label: 'Delivery Team' },
+  { href: '/', label: 'Storefront' },
+  { href: '/subscriptions', label: 'Subscriptions' },
+  { href: '/orders', label: 'Orders' },
+  { href: '/farmer', label: 'Farmer' },
+  { href: '/admin', label: 'Admin' },
+  { href: '/delivery', label: 'Delivery' },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading, logout } = useAuth();
+  const { totalItems } = useCart();
   const [menuOpen, setMenuOpen] = useState(false);
 
   async function handleLogout() {
@@ -61,8 +65,14 @@ export function Navbar() {
           })}
         </nav>
 
-        {/* Desktop auth actions */}
+        {/* Desktop auth & cart actions */}
         <div className="hidden items-center gap-2 md:flex">
+          <Link
+            href="/cart"
+            className="rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
+          >
+            Cart ({totalItems})
+          </Link>
           {loading ? (
             <span className="text-xs text-[var(--sd-muted)]">...</span>
           ) : user ? (
@@ -96,16 +106,24 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile menu toggle */}
-        <button
-          type="button"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-sm font-medium text-[var(--sd-ink)] md:hidden"
-          aria-expanded={menuOpen}
-          aria-label="Toggle navigation menu"
-        >
-          {menuOpen ? 'Close' : 'Menu'}
-        </button>
+        {/* Mobile cart & menu toggle */}
+        <div className="flex items-center gap-2 md:hidden">
+          <Link
+            href="/cart"
+            className="rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sd-forest)]"
+          >
+            Cart ({totalItems})
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-sm font-medium text-[var(--sd-ink)]"
+            aria-expanded={menuOpen}
+            aria-label="Toggle navigation menu"
+          >
+            {menuOpen ? 'Close' : 'Menu'}
+          </button>
+        </div>
       </div>
 
       {/* Mobile navigation drawer */}
