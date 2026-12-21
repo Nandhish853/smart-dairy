@@ -1,0 +1,690 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { pool } from '../../db/pool.js';
+import { requireAuth, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js';
+import { calculateProductMargin, slugify } from '../../utils/pricing.js';
+
+export const adminRouter = Router();
+
+// Every admin route requires authenticated ADMIN or SUPER_ADMIN
+adminRouter.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'));
+
+function ensureDb(res: import('express').Response): NonNullable<typeof pool> | null {
+  if (!pool) {
+    res.status(503).json({
+      success: false,
+      error: {
+        code: 'DATABASE_NOT_CONFIGURED',
+        message: 'PostgreSQL DATABASE_URL is not configured yet.',
+      },
+    });
+    return null;
+  }
+  return pool;
+}
+
+async function writeAuditLog(
+  client: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+  req: AuthenticatedRequest,
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  metadata: Record<string, unknown>,
+) {
+  await client.query(
+    `INSERT INTO audit_logs (actor_id, actor_role, action, entity_type, entity_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [req.user?.sub || null, req.user?.role || null, action, entityType, entityId, JSON.stringify(metadata)],
+  );
+}
+
+// GET /api/v1/admin/overview
+adminRouter.get('/overview', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const [usersRes, farmersRes, productsRes, ordersRes] = await Promise.all([
+      db.query<{ role: string; count: string }>(
+        `SELECT role, COUNT(*)::text AS count FROM users GROUP BY role`,
+      ),
+      db.query<{ verification_status: string; count: string }>(
+        `SELECT verification_status, COUNT(*)::text AS count FROM farmer_profiles GROUP BY verification_status`,
+      ),
+      db.query<{ total: string; low_stock: string }>(
+        `SELECT COUNT(*)::text AS total,
+                COUNT(*) FILTER (WHERE stock_quantity <= low_stock_threshold)::text AS low_stock
+         FROM products`,
+      ),
+      db.query<{ total_orders: string; revenue: string; gross_profit: string }>(
+        `SELECT COUNT(*)::text AS total_orders,
+                COALESCE(SUM(total_amount) FILTER (WHERE order_status != 'CANCELLED'), 0)::text AS revenue,
+                COALESCE(SUM(gross_profit) FILTER (WHERE order_status != 'CANCELLED'), 0)::text AS gross_profit
+         FROM orders`,
+      ),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        usersByRole: usersRes.rows,
+        farmersByStatus: farmersRes.rows,
+        products: productsRes.rows[0] || { total: '0', low_stock: '0' },
+        orders: ordersRes.rows[0] || { total_orders: '0', revenue: '0', gross_profit: '0' },
+      },
+    });
+  } catch (err) {
+    console.error('Admin overview error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load admin overview.' },
+    });
+  }
+});
+
+// GET /api/v1/admin/farmers
+adminRouter.get('/farmers', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT u.id, u.full_name, u.email, u.phone, u.status, u.preferred_language, u.created_at,
+              fp.farm_name, fp.farm_location, fp.city, fp.state, fp.verification_status, fp.notes
+       FROM users u
+       JOIN farmer_profiles fp ON fp.user_id = u.id
+       WHERE u.role = 'FARMER'
+       ORDER BY u.created_at DESC`,
+    );
+    res.json({ success: true, data: { farmers: result.rows } });
+  } catch (err) {
+    console.error('List farmers error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to list farmers.' },
+    });
+  }
+});
+
+// PATCH /api/v1/admin/farmers/:userId/verification
+const verifyFarmerSchema = z.object({
+  verificationStatus: z.enum(['APPROVED', 'REJECTED', 'PENDING']),
+  notes: z.string().trim().max(500).optional(),
+});
+
+adminRouter.patch('/farmers/:userId/verification', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = verifyFarmerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid input.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE farmer_profiles
+       SET verification_status = $1, notes = COALESCE($2, notes), updated_at = NOW()
+       WHERE user_id = $3
+       RETURNING user_id, farm_name, verification_status`,
+      [parsed.data.verificationStatus, parsed.data.notes || null, req.params.userId],
+    );
+
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'FARMER_NOT_FOUND', message: 'Farmer profile not found.' },
+      });
+      return;
+    }
+
+    await writeAuditLog(client, req, 'FARMER_VERIFICATION_UPDATED', 'farmer', String(req.params.userId), {
+      verificationStatus: parsed.data.verificationStatus,
+      notes: parsed.data.notes,
+    });
+
+    await client.query('COMMIT');
+    res.json({ success: true, data: { farmer: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Verify farmer error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not update farmer verification.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/v1/admin/categories
+adminRouter.get('/categories', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT id, name, slug, description, parent_id, is_active, sort_order, created_at
+       FROM categories
+       ORDER BY sort_order ASC, name ASC`,
+    );
+    res.json({ success: true, data: { categories: result.rows } });
+  } catch (err) {
+    console.error('List categories error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load categories.' },
+    });
+  }
+});
+
+// POST /api/v1/admin/categories
+const createCategorySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(500).optional(),
+  parentId: z.string().uuid().nullable().optional(),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+});
+
+adminRouter.post('/categories', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createCategorySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid category.' },
+    });
+    return;
+  }
+
+  const slug = slugify(parsed.data.name);
+  const client = await db.connect();
+
+  try {
+    await client.query('BEGIN');
+    const created = await client.query<{ id: string }>(
+      `INSERT INTO categories (name, slug, description, parent_id, sort_order)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name, slug, description, parent_id, is_active, sort_order`,
+      [
+        parsed.data.name,
+        slug,
+        parsed.data.description || null,
+        parsed.data.parentId || null,
+        parsed.data.sortOrder,
+      ],
+    );
+
+    await writeAuditLog(client, req, 'CATEGORY_CREATED', 'category', created.rows[0].id, {
+      name: parsed.data.name,
+      slug,
+    });
+
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { category: created.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create category error:', err);
+    res.status(400).json({
+      success: false,
+      error: { code: 'CATEGORY_CREATE_FAILED', message: 'Could not create category (duplicate name?).' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/v1/admin/products
+adminRouter.get('/products', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT p.*, c.name AS category_name, u.full_name AS farmer_name
+       FROM products p
+       JOIN categories c ON c.id = p.category_id
+       LEFT JOIN users u ON u.id = p.supplier_farmer_id
+       ORDER BY p.created_at DESC`,
+    );
+
+    const products = result.rows.map((row) => ({
+      ...row,
+      margin: calculateProductMargin(
+        Number(row.purchase_price),
+        Number(row.selling_price),
+        row.discount_price !== null ? Number(row.discount_price) : null,
+      ),
+    }));
+
+    res.json({ success: true, data: { products } });
+  } catch (err) {
+    console.error('List products error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load products.' },
+    });
+  }
+});
+
+// POST /api/v1/admin/products
+const createProductSchema = z.object({
+  categoryId: z.string().uuid(),
+  supplierFarmerId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(2).max(180),
+  description: z.string().trim().max(1000).optional(),
+  unitType: z.enum(['kg', 'g', 'L', 'ml', 'pieces', 'bundles', 'packets', 'custom']),
+  customUnitLabel: z.string().trim().max(40).optional(),
+  unitQuantity: z.coerce.number().positive().default(1),
+  purchasePrice: z.coerce.number().min(0),
+  sellingPrice: z.coerce.number().min(0),
+  discountPrice: z.coerce.number().min(0).nullable().optional(),
+  stockQuantity: z.coerce.number().min(0).default(0),
+  lowStockThreshold: z.coerce.number().min(0).default(5),
+  isSubscriptionEligible: z.boolean().default(true),
+});
+
+adminRouter.post('/products', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createProductSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid product.' },
+    });
+    return;
+  }
+
+  const input = parsed.data;
+  try {
+    calculateProductMargin(input.purchasePrice, input.sellingPrice, input.discountPrice ?? null);
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_PRICING', message: (err as Error).message },
+    });
+    return;
+  }
+
+  const slug = `${slugify(input.name)}-${Date.now().toString(36)}`;
+  const status = input.stockQuantity > 0 ? 'ACTIVE' : 'OUT_OF_STOCK';
+  const client = await db.connect();
+
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO products (
+        category_id, supplier_farmer_id, name, slug, description,
+        unit_type, custom_unit_label, unit_quantity,
+        purchase_price, selling_price, discount_price,
+        stock_quantity, low_stock_threshold, is_subscription_eligible, status
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+      RETURNING *`,
+      [
+        input.categoryId,
+        input.supplierFarmerId || null,
+        input.name,
+        slug,
+        input.description || null,
+        input.unitType,
+        input.customUnitLabel || null,
+        input.unitQuantity,
+        input.purchasePrice,
+        input.sellingPrice,
+        input.discountPrice ?? null,
+        input.stockQuantity,
+        input.lowStockThreshold,
+        input.isSubscriptionEligible,
+        status,
+      ],
+    );
+
+    const productId = inserted.rows[0].id;
+
+    if (input.stockQuantity > 0) {
+      await client.query(
+        `INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, balance_after, notes, created_by)
+         VALUES ($1, 'RESTOCK', $2, $2, 'Initial product stock', $3)`,
+        [productId, input.stockQuantity, req.user?.sub || null],
+      );
+    }
+
+    await writeAuditLog(client, req, 'PRODUCT_CREATED', 'product', productId, {
+      name: input.name,
+      purchasePrice: input.purchasePrice,
+      sellingPrice: input.sellingPrice,
+    });
+
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { product: inserted.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create product error:', err);
+    res.status(400).json({
+      success: false,
+      error: { code: 'PRODUCT_CREATE_FAILED', message: 'Could not create product.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// PATCH /api/v1/admin/products/:id/pricing
+const updatePricingSchema = z.object({
+  purchasePrice: z.coerce.number().min(0),
+  sellingPrice: z.coerce.number().min(0),
+  discountPrice: z.coerce.number().min(0).nullable().optional(),
+  reason: z.string().trim().max(255).optional(),
+});
+
+adminRouter.patch('/products/:id/pricing', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = updatePricingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid pricing.' },
+    });
+    return;
+  }
+
+  try {
+    calculateProductMargin(
+      parsed.data.purchasePrice,
+      parsed.data.sellingPrice,
+      parsed.data.discountPrice ?? null,
+    );
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_PRICING', message: (err as Error).message },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query<{
+      purchase_price: string;
+      selling_price: string;
+      discount_price: string | null;
+    }>('SELECT purchase_price, selling_price, discount_price FROM products WHERE id = $1 FOR UPDATE', [
+      req.params.id,
+    ]);
+
+    if (current.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' },
+      });
+      return;
+    }
+
+    const old = current.rows[0];
+    const updated = await client.query(
+      `UPDATE products
+       SET purchase_price = $1, selling_price = $2, discount_price = $3, updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [
+        parsed.data.purchasePrice,
+        parsed.data.sellingPrice,
+        parsed.data.discountPrice ?? null,
+        req.params.id,
+      ],
+    );
+
+    await client.query(
+      `INSERT INTO price_history (
+        product_id, old_purchase_price, new_purchase_price,
+        old_selling_price, new_selling_price,
+        old_discount_price, new_discount_price, changed_by, reason
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        req.params.id,
+        old.purchase_price,
+        parsed.data.purchasePrice,
+        old.selling_price,
+        parsed.data.sellingPrice,
+        old.discount_price,
+        parsed.data.discountPrice ?? null,
+        req.user?.sub || null,
+        parsed.data.reason || 'Admin price update',
+      ],
+    );
+
+    await writeAuditLog(client, req, 'PRODUCT_PRICE_UPDATED', 'product', String(req.params.id), {
+      oldSellingPrice: old.selling_price,
+      newSellingPrice: parsed.data.sellingPrice,
+      oldPurchasePrice: old.purchase_price,
+      newPurchasePrice: parsed.data.purchasePrice,
+    });
+
+    await client.query('COMMIT');
+    res.json({ success: true, data: { product: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Update pricing error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not update product pricing.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// PATCH /api/v1/admin/products/:id/stock
+const adjustStockSchema = z.object({
+  movementType: z.enum(['RESTOCK', 'WASTAGE', 'ADJUSTMENT']),
+  quantityDelta: z.coerce.number().refine((v) => v !== 0, 'Quantity change cannot be zero.'),
+  notes: z.string().trim().max(255).optional(),
+});
+
+adminRouter.patch('/products/:id/stock', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = adjustStockSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid stock input.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const rowRes = await client.query<{ stock_quantity: string; status: string }>(
+      'SELECT stock_quantity, status FROM products WHERE id = $1 FOR UPDATE',
+      [req.params.id],
+    );
+
+    if (rowRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' },
+      });
+      return;
+    }
+
+    const currentStock = Number(rowRes.rows[0].stock_quantity);
+    const nextStock = Math.round((currentStock + parsed.data.quantityDelta) * 1000) / 1000;
+
+    if (nextStock < 0) {
+      await client.query('ROLLBACK');
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'NEGATIVE_STOCK_BLOCKED',
+          message: `Stock cannot go below 0 (current stock: ${currentStock}).`,
+        },
+      });
+      return;
+    }
+
+    const nextStatus = nextStock > 0 ? 'ACTIVE' : 'OUT_OF_STOCK';
+
+    const updated = await client.query(
+      `UPDATE products
+       SET stock_quantity = $1, status = CASE WHEN status = 'INACTIVE' THEN 'INACTIVE' ELSE $2 END, updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [nextStock, nextStatus, req.params.id],
+    );
+
+    await client.query(
+      `INSERT INTO inventory_movements (product_id, movement_type, quantity_delta, balance_after, notes, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        req.params.id,
+        parsed.data.movementType,
+        parsed.data.quantityDelta,
+        nextStock,
+        parsed.data.notes || null,
+        req.user?.sub || null,
+      ],
+    );
+
+    await writeAuditLog(client, req, 'PRODUCT_STOCK_ADJUSTED', 'product', String(req.params.id), {
+      movementType: parsed.data.movementType,
+      quantityDelta: parsed.data.quantityDelta,
+      balanceAfter: nextStock,
+    });
+
+    await client.query('COMMIT');
+    res.json({ success: true, data: { product: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Adjust stock error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not adjust stock.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/v1/admin/orders
+adminRouter.get('/orders', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT o.*, u.full_name AS customer_name, u.email AS customer_email
+       FROM orders o
+       JOIN users u ON u.id = o.customer_id
+       ORDER BY o.created_at DESC
+       LIMIT 100`,
+    );
+    res.json({ success: true, data: { orders: result.rows } });
+  } catch (err) {
+    console.error('List orders error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load orders.' },
+    });
+  }
+});
+
+// PATCH /api/v1/admin/orders/:id/status
+const updateOrderSchema = z.object({
+  orderStatus: z.enum(['PLACED', 'CONFIRMED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']),
+  paymentStatus: z.enum(['PENDING', 'PAID', 'FAILED', 'REFUNDED']).optional(),
+});
+
+adminRouter.patch('/orders/:id/status', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = updateOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid order update.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE orders
+       SET order_status = $1,
+           payment_status = COALESCE($2, payment_status),
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [parsed.data.orderStatus, parsed.data.paymentStatus || null, req.params.id],
+    );
+
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found.' },
+      });
+      return;
+    }
+
+    await writeAuditLog(client, req, 'ORDER_STATUS_UPDATED', 'order', String(req.params.id), parsed.data);
+    await client.query('COMMIT');
+    res.json({ success: true, data: { order: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Update order status error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to update order.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/v1/admin/audit-logs
+adminRouter.get('/audit-logs', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT al.id, al.actor_role, al.action, al.entity_type, al.entity_id, al.metadata, al.created_at,
+              u.email AS actor_email
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.actor_id
+       ORDER BY al.created_at DESC
+       LIMIT 100`,
+    );
+    res.json({ success: true, data: { logs: result.rows } });
+  } catch (err) {
+    console.error('Audit logs error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load audit logs.' },
+    });
+  }
+});

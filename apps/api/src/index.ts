@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { adminRouter } from './modules/admin/admin.routes.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from './middleware/auth.js';
 
 const app = express();
@@ -35,8 +36,9 @@ app.get('/api/v1/health', async (_req, res) => {
   });
 });
 
-// Authentication routes
+// Authentication & Admin routes
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/admin', adminRouter);
 
 // Role-based protected route verification endpoints
 app.get(
