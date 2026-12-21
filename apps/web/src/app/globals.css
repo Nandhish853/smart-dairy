@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root {
+  --sd-cream: #faf8f3;
+  --sd-surface: #ffffff;
+  --sd-forest: #163a2b;
+  --sd-leaf: #2d6a4f;
+  --sd-mint: #e8f3ec;
+  --sd-amber: #d97706;
+  --sd-ink: #1a241f;
+  --sd-muted: #5b6961;
+  --sd-border: #e5e2d9;
+}
+
+body {
+  background-color: var(--sd-cream);
+  color: var(--sd-ink);
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

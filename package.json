@@ -1,0 +1,17 @@
+{
+  "name": "smart-dairy",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c green,cyan \"npm run dev --workspace=@smart-dairy/api\" \"npm run dev --workspace=@smart-dairy/web\"",
+    "dev:api": "npm run dev --workspace=@smart-dairy/api",
+    "dev:web": "npm run dev --workspace=@smart-dairy/web",
+    "build": "npm run build --workspace=@smart-dairy/api && npm run build --workspace=@smart-dairy/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
