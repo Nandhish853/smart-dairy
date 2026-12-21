@@ -5,6 +5,7 @@ import { pool } from '../../db/pool.js';
 import { requireAuth, type AuthenticatedRequest } from '../../middleware/auth.js';
 import {
   getAuthCookieOptions,
+  getClearAuthCookieOptions,
   hashPassword,
   hashToken,
   signAccessToken,
@@ -389,8 +390,9 @@ authRouter.post('/logout', async (req, res) => {
       .catch(() => {});
   }
 
-  res.clearCookie('sd_access_token', { path: '/' });
-  res.clearCookie('sd_refresh_token', { path: '/' });
+  const clearOpts = getClearAuthCookieOptions();
+  res.clearCookie('sd_access_token', clearOpts);
+  res.clearCookie('sd_refresh_token', clearOpts);
   res.json({ success: true, data: { loggedOut: true } });
 });
 

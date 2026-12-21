@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getAuthCookieOptions,
+  getClearAuthCookieOptions,
   hashPassword,
   hashToken,
   signAccessToken,
@@ -10,6 +12,15 @@ import {
   verifyRefreshToken,
 } from './auth.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from '../middleware/auth.js';
+
+test('auth cookie options match clear cookie attributes', () => {
+  const setOpts = getAuthCookieOptions(60000);
+  const clearOpts = getClearAuthCookieOptions();
+  assert.equal(clearOpts.httpOnly, setOpts.httpOnly);
+  assert.equal(clearOpts.secure, setOpts.secure);
+  assert.equal(clearOpts.sameSite, setOpts.sameSite);
+  assert.equal(clearOpts.path, setOpts.path);
+});
 
 test('hashPassword hashes securely and verifyPassword validates correctly', async () => {
   const plain = 'SmartDairy#2026';

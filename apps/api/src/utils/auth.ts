@@ -64,3 +64,13 @@ export function getAuthCookieOptions(maxAgeMs: number): CookieOptions {
     path: '/',
   };
 }
+
+export function getClearAuthCookieOptions(): CookieOptions {
+  const isProd = env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    path: '/',
+  };
+}
