@@ -8,6 +8,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 import { storeRouter } from './modules/store/store.routes.js';
 import { customerRouter } from './modules/customer/customer.routes.js';
+import { farmerRouter } from './modules/farmer/farmer.routes.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from './middleware/auth.js';
 
 const app = express();
@@ -38,10 +39,11 @@ app.get('/api/v1/health', async (_req, res) => {
   });
 });
 
-// Authentication, Storefront, Customer & Admin routes
+// Authentication, Storefront, Customer, Farmer & Admin routes
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/store', storeRouter);
 app.use('/api/v1/customer', customerRouter);
+app.use('/api/v1/farmer', farmerRouter);
 app.use('/api/v1/admin', adminRouter);
 
 // Role-based protected route verification endpoints

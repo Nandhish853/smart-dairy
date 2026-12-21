@@ -14,6 +14,7 @@ import {
   fetchAdminOverview,
   fetchAdminProducts,
   updateAdminOrderStatus,
+  updateAdminProductStatus,
   updateFarmerVerification,
   updateProductPricing,
   type AdminCategory,
@@ -463,11 +464,24 @@ export default function AdminPortalPage() {
                     className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--sd-border)] bg-white p-4"
                   >
                     <div>
-                      <h3 className="font-semibold text-[var(--sd-forest)]">
-                        {p.name} ({p.unit_quantity} {p.custom_unit_label || p.unit_type})
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-[var(--sd-forest)]">
+                          {p.name} ({p.unit_quantity} {p.custom_unit_label || p.unit_type})
+                        </h3>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            p.status === 'ACTIVE'
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
                       <p className="text-xs text-[var(--sd-muted)]">
-                        {p.category_name} • Buy ₹{p.purchase_price} → Sell ₹{p.selling_price} •{' '}
+                        {p.category_name}
+                        {p.farmer_name ? ` • Supplier: ${p.farmer_name}` : ''} • Buy ₹
+                        {p.purchase_price} → Sell ₹{p.selling_price} •{' '}
                         <strong className="text-emerald-800">
                           Margin ₹{p.margin.grossMarginAmount.toFixed(2)} (
                           {p.margin.grossMarginPercent}%)
@@ -478,6 +492,18 @@ export default function AdminPortalPage() {
                       <span className="rounded-lg bg-[var(--sd-cream)] px-2.5 py-1 text-xs font-semibold">
                         Stock: {p.stock_quantity}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateAdminProductStatus(
+                            p.id,
+                            p.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                          ).then(loadData)
+                        }
+                        className="rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-2.5 py-1 text-xs font-semibold text-[var(--sd-forest)]"
+                      >
+                        {p.status === 'ACTIVE' ? 'Deactivate' : 'Approve & Activate'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleQuickPriceUpdate(p)}

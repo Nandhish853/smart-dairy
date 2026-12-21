@@ -4,7 +4,7 @@
 **Project Location:** `C:\Users\nanin\.gemini\antigravity\scratch\smart-dairy`  
 **GitHub Repository:** `https://github.com/nandhishspeakes45-dev/smart-dairy`  
 **Current Branch:** `develop`  
-**Current Phase:** Milestone 5 — Farmer Portal (Next)
+**Current Phase:** Milestone 6 — Delivery Portal (Next)
 
 ---
 
@@ -16,23 +16,20 @@
 - [x] **Milestone 2:** Database and authentication *(Code & Tests Verified)*
 - [x] **Milestone 3:** Super Admin portal *(Code & Tests Verified)*
 - [x] **Milestone 4:** Customer portal *(Code & Tests Verified)*
-- [ ] **Milestone 5:** Farmer portal (Telugu, English, Hindi) *(Next)*
-- [ ] **Milestone 6:** Delivery portal
+- [x] **Milestone 5:** Farmer portal (Telugu, English, Hindi) *(Code & Tests Verified)*
+- [ ] **Milestone 6:** Delivery portal *(Next)*
 - [ ] **Milestone 7:** Business operations (Combos, Discounts, Reports, Audit Logs)
 
 ---
 
 ## Completed Modules
 
-- **Milestone 1:** Monorepo (`apps/api`, `apps/web`), Git (`master`, `develop`), `.gitignore`, health check, custom agricultural UI.
-- **Milestone 2:** `001_initial_schema.sql`, idempotent `migrate.ts` & `seed.ts`, `bcryptjs` + JWT HttpOnly cookies + RBAC middleware, `/login`, `/register`, `RoleGuard`.
-- **Milestone 3:** `002_catalog_pricing_inventory_orders.sql`, `pricing.ts` margin & price-locking engine, `/api/v1/admin/*` APIs, `/admin` Super Admin Portal.
-- **Milestone 4:** `003_customer_cart_subscriptions.sql`, `subscriptions.ts` schedule generator, `/api/v1/store/*` public catalog, `/api/v1/customer/*` (addresses, persistent cart, atomic checkout with COD/Manual UPI and `SELECT ... FOR UPDATE` stock protection, Weekly/15-Day/Monthly subscriptions with Pause/Resume/Cancel/Skip), and Customer UI (`/`, `/products/[id]`, `/cart`, `/orders`, `/subscriptions`).
+- **Milestone 1–4:** Foundation, Auth/RBAC, Super Admin Portal, Customer Storefront/Cart/Checkout/Orders/Subscriptions.
+- **Milestone 5:** `/api/v1/farmer/*` (`dashboard`, `profile`, `products`, `stock`), static zero-cost `farmerI18n.ts` dictionaries (English, తెలుగు, हिन्दी), Super Admin product activation control, and full multilingual `/farmer` portal.
 
 ## Pending Modules
 
-- Milestone 5: Farmer Portal (Telugu, English, Hindi)
-- Milestone 6: Delivery Portal
+- Milestone 6: Delivery Portal (Assigned orders, minimal customer delivery address info, `OUT_FOR_DELIVERY` / `DELIVERED` updates, delivery history, plus Admin delivery partner creation/assignment)
 - Milestone 7: Combo Offers, Discounts, Sales & Profit Reports, Audit Logs
 
 ---
@@ -45,5 +42,6 @@
 
 ## Next Development Task
 
-1. Push `develop` to `https://github.com/nandhishspeakes45-dev/smart-dairy.git`.
-2. Build **Milestone 5: Farmer Portal** (Telugu, English, Hindi i18n, farmer profile, product availability & stock updates, incoming orders & earnings).
+1. Build **Milestone 6: Delivery Portal** and Admin Delivery Assignment.
+2. Build **Milestone 7: Combo Offers, Discounts, Reports & Audit Logs**.
+3. Push all verified milestone commits to `origin/develop`.

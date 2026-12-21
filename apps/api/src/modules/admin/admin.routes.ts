@@ -586,6 +586,57 @@ adminRouter.patch('/products/:id/stock', async (req: AuthenticatedRequest, res) 
   }
 });
 
+// PATCH /api/v1/admin/products/:id/status (Approve/activate or pause product)
+const productStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'INACTIVE', 'OUT_OF_STOCK']),
+});
+
+adminRouter.patch('/products/:id/status', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = productStatusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid product status.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE products SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+      [parsed.data.status, req.params.id],
+    );
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({
+        success: false,
+        error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' },
+      });
+      return;
+    }
+
+    await writeAuditLog(client, req, 'PRODUCT_STATUS_UPDATED', 'product', String(req.params.id), {
+      status: parsed.data.status,
+    });
+    await client.query('COMMIT');
+    res.json({ success: true, data: { product: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Update product status error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to update product status.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
 // GET /api/v1/admin/orders
 adminRouter.get('/orders', async (_req, res) => {
   const db = ensureDb(res);

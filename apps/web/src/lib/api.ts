@@ -491,3 +491,99 @@ export function skipSubscriptionDelivery(subscriptionId: string, deliveryId: str
     },
   );
 }
+
+export function updateAdminProductStatus(
+  productId: string,
+  status: 'ACTIVE' | 'INACTIVE' | 'OUT_OF_STOCK',
+) {
+  return apiRequest<{ product: AdminProduct }>(`/api/v1/admin/products/${productId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+// --- Farmer Portal APIs ---
+
+export interface FarmerDashboardData {
+  profile: {
+    id: string;
+    full_name: string;
+    email: string;
+    phone: string | null;
+    preferred_language: PreferredLanguage;
+    farm_name: string;
+    farm_location: string;
+    city: string;
+    state: string;
+    verification_status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  } | null;
+  products: {
+    id: string;
+    category_id: string;
+    category_name: string;
+    name: string;
+    unit_type: string;
+    custom_unit_label: string | null;
+    unit_quantity: string;
+    purchase_price: string;
+    stock_quantity: string;
+    status: 'ACTIVE' | 'INACTIVE' | 'OUT_OF_STOCK';
+  }[];
+  orders: {
+    id: string;
+    order_number: string;
+    order_status: string;
+    created_at: string;
+    product_name_snapshot: string;
+    unit_snapshot: string;
+    quantity: string;
+    unit_purchase_price: string;
+    farmer_earning: string;
+  }[];
+  categories: { id: string; name: string }[];
+  summary: {
+    productCount: number;
+    orderCount: number;
+    totalEarnings: number;
+    deliveredEarnings: number;
+  };
+}
+
+export function fetchFarmerDashboard() {
+  return apiRequest<FarmerDashboardData>('/api/v1/farmer/dashboard');
+}
+
+export function updateFarmerProfile(payload: {
+  fullName: string;
+  phone?: string;
+  preferredLanguage: PreferredLanguage;
+  farmName: string;
+  farmLocation: string;
+  city: string;
+}) {
+  return apiRequest<{ updated: boolean }>('/api/v1/farmer/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function submitFarmerProduct(payload: {
+  categoryId: string;
+  name: string;
+  unitType: 'kg' | 'g' | 'L' | 'ml' | 'pieces' | 'bundles' | 'packets' | 'custom';
+  unitQuantity: number;
+  proposedPurchasePrice: number;
+  stockQuantity: number;
+}) {
+  return apiRequest<{ product: unknown }>('/api/v1/farmer/products', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateFarmerProductStock(productId: string, stockQuantity: number) {
+  return apiRequest<{ product: unknown }>(`/api/v1/farmer/products/${productId}/stock`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stockQuantity }),
+  });
+}
