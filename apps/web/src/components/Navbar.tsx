@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useAuth } from '@/components/AuthContext';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Customer Store' },
@@ -13,7 +14,15 @@ const NAV_ITEMS = [
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, loading, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  async function handleLogout() {
+    await logout();
+    setMenuOpen(false);
+    router.push('/');
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--sd-border)] bg-white/90 backdrop-blur-md">
@@ -52,6 +61,41 @@ export function Navbar() {
           })}
         </nav>
 
+        {/* Desktop auth actions */}
+        <div className="hidden items-center gap-2 md:flex">
+          {loading ? (
+            <span className="text-xs text-[var(--sd-muted)]">...</span>
+          ) : user ? (
+            <>
+              <span className="rounded-lg bg-[var(--sd-mint)] px-2.5 py-1 text-xs font-semibold text-[var(--sd-forest)]">
+                {user.fullName} ({user.role})
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-ink)] hover:bg-[var(--sd-cream)]"
+              >
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/register"
+                className="rounded-lg bg-[var(--sd-forest)] px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-[var(--sd-leaf)]"
+              >
+                Register
+              </Link>
+            </>
+          )}
+        </div>
+
         {/* Mobile menu toggle */}
         <button
           type="button"
@@ -85,6 +129,39 @@ export function Navbar() {
                 </Link>
               );
             })}
+            <div className="mt-2 border-t border-[var(--sd-border)] pt-2">
+              {user ? (
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-[var(--sd-forest)]">
+                    {user.fullName} ({user.role})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Link
+                    href="/login"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex-1 rounded-lg border border-[var(--sd-border)] py-2 text-center text-sm font-medium"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/register"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex-1 rounded-lg bg-[var(--sd-forest)] py-2 text-center text-sm font-semibold text-white"
+                  >
+                    Register
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         </nav>
       )}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { RoleGuard } from '@/components/RoleGuard';
 import { SystemHealthBadge } from '@/components/SystemHealthBadge';
 
 type Language = 'en' | 'te' | 'hi';
@@ -54,7 +55,8 @@ export default function FarmerPortalPage() {
   const t = COPY[lang];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <RoleGuard allowedRoles={['FARMER']} portalName="Farmer Portal">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SystemHealthBadge />
@@ -104,5 +106,6 @@ export default function FarmerPortalPage() {
         </div>
       </div>
     </div>
+    </RoleGuard>
   );
 }

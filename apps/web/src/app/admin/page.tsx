@@ -1,3 +1,6 @@
+'use client';
+
+import { RoleGuard } from '@/components/RoleGuard';
 import { SystemHealthBadge } from '@/components/SystemHealthBadge';
 
 const ADMIN_MODULES = [
@@ -13,7 +16,8 @@ const ADMIN_MODULES = [
 
 export default function AdminPortalPage() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <RoleGuard allowedRoles={['ADMIN', 'SUPER_ADMIN']} portalName="Super Admin Portal">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -47,5 +51,6 @@ export default function AdminPortalPage() {
         </div>
       </div>
     </div>
+    </RoleGuard>
   );
 }

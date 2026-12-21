@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { AuthProvider } from '@/components/AuthContext';
 import { Navbar } from '@/components/Navbar';
 
 export const metadata: Metadata = {
@@ -16,11 +17,13 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen flex flex-col">
-        <Navbar />
-        <main className="flex-1">{children}</main>
-        <footer className="border-t border-[var(--sd-border)] bg-white py-6 text-center text-xs text-[var(--sd-muted)]">
-          Smart Dairy • Kuppam, Andhra Pradesh • Built with ₹0 MVP Architecture
-        </footer>
+        <AuthProvider>
+          <Navbar />
+          <main className="flex-1">{children}</main>
+          <footer className="border-t border-[var(--sd-border)] bg-white py-6 text-center text-xs text-[var(--sd-muted)]">
+            Smart Dairy • Kuppam, Andhra Pradesh • Built with ₹0 MVP Architecture
+          </footer>
+        </AuthProvider>
       </body>
     </html>
   );

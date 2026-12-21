@@ -4,6 +4,8 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import { checkDatabaseHealth } from './db/pool.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { requireAuth, requireRole, type AuthenticatedRequest } from './middleware/auth.js';
 
 const app = express();
 
@@ -32,6 +34,37 @@ app.get('/api/v1/health', async (_req, res) => {
     },
   });
 });
+
+// Authentication routes
+app.use('/api/v1/auth', authRouter);
+
+// Role-based protected route verification endpoints
+app.get(
+  '/api/v1/admin/ping',
+  requireAuth,
+  requireRole('ADMIN', 'SUPER_ADMIN'),
+  (req: AuthenticatedRequest, res) => {
+    res.json({ success: true, data: { portal: 'admin', role: req.user?.role } });
+  },
+);
+
+app.get(
+  '/api/v1/farmer/ping',
+  requireAuth,
+  requireRole('FARMER'),
+  (req: AuthenticatedRequest, res) => {
+    res.json({ success: true, data: { portal: 'farmer', role: req.user?.role } });
+  },
+);
+
+app.get(
+  '/api/v1/delivery/ping',
+  requireAuth,
+  requireRole('DELIVERY'),
+  (req: AuthenticatedRequest, res) => {
+    res.json({ success: true, data: { portal: 'delivery', role: req.user?.role } });
+  },
+);
 
 // Root route
 app.get('/', (_req, res) => {

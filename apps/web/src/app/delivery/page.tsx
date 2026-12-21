@@ -1,8 +1,12 @@
+'use client';
+
+import { RoleGuard } from '@/components/RoleGuard';
 import { SystemHealthBadge } from '@/components/SystemHealthBadge';
 
 export default function DeliveryPortalPage() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <RoleGuard allowedRoles={['DELIVERY']} portalName="Delivery Team Portal">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -31,5 +35,6 @@ export default function DeliveryPortalPage() {
         </div>
       </div>
     </div>
+    </RoleGuard>
   );
 }

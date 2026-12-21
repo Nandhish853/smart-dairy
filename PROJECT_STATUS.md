@@ -3,7 +3,7 @@
 **Last Updated:** 2026-12-21  
 **Project Location:** `C:\Users\nanin\.gemini\antigravity\scratch\smart-dairy`  
 **Current Branch:** `develop`  
-**Current Phase:** Milestone 2 — Database & Authentication (Next)
+**Current Phase:** Milestone 2 — Database & Authentication (Code Complete; Awaiting Supabase `DATABASE_URL` to Run Migrations)
 
 ---
 
@@ -12,8 +12,8 @@
 - [x] **Phase 1:** Business and MVP planning *(Approved)*
 - [x] **Phase 2:** System architecture *(Approved)*
 - [x] **Milestone 1:** Project foundation *(Completed & Verified)*
-- [ ] **Milestone 2:** Database and authentication *(Next)*
-- [ ] **Milestone 3:** Super Admin portal
+- [ ] **Milestone 2:** Database and authentication *(Code Built & Tested; Pending Supabase `DATABASE_URL` + `migrate` / `seed`)*
+- [ ] **Milestone 3:** Super Admin portal *(Next after DB migration)*
 - [ ] **Milestone 4:** Customer portal
 - [ ] **Milestone 5:** Farmer portal (Telugu, English, Hindi)
 - [ ] **Milestone 6:** Delivery portal
@@ -23,26 +23,27 @@
 
 ## Completed Modules
 
-- **Workspace & Git:** Initialized `smart-dairy` on `master` and `develop` with `.gitignore` protecting `.env`, `.env.local`, `node_modules`, and build artifacts.
-- **Monorepo (`package.json`):** npm workspaces configured for `apps/api` and `apps/web` with `npm run dev` and `npm run build`.
-- **Backend API (`apps/api`):** Express.js + TypeScript + Helmet + CORS + Zod env validation + PostgreSQL `pg` pool + verified `GET /api/v1/health` (`200 OK`).
-- **Frontend Web (`apps/web`):** Next.js 15 + React 19 + TypeScript + Tailwind CSS v4 with custom Smart Dairy agricultural design system and 4 responsive portal shells (`/`, `/farmer` with EN/తెలుగు/हिन्दी switcher, `/admin`, `/delivery`), all verified (`200 OK`).
+- **Workspace & Git:** Initialized `smart-dairy` on `master` and `develop` with `.gitignore` protecting secrets.
+- **Monorepo (`package.json`):** npm workspaces configured for `apps/api` and `apps/web`.
+- **Database Migrations (`apps/api/src/db`):** `001_initial_schema.sql` (`users`, `refresh_tokens`, `customer_addresses`, `farmer_profiles`, `delivery_profiles`, `audit_logs`), idempotent `migrate.ts`, and `seed.ts` for Super Admin.
+- **Backend Auth & RBAC (`apps/api`):** `bcryptjs` password hashing, JWT access/refresh tokens in HttpOnly cookies, `express-rate-limit`, `requireAuth` & `requireRole` middleware, `/api/v1/auth/*` (`register`, `login`, `refresh`, `logout`, `me`), and RBAC ping endpoints.
+- **Frontend Auth & Portal Guards (`apps/web`):** `/login`, `/register` (Customer & Farmer with EN/తెలుగు/हिन्दी), `AuthContext`, `RoleGuard` on `/admin`, `/farmer`, `/delivery`, and role-aware `Navbar`.
 
 ## Pending Modules
 
-- GitHub remote connection & push (`develop` branch)
-- Milestone 2: Supabase PostgreSQL connection, SQL migrations, Registration/Login, JWT + RBAC middleware
-- Milestone 3–7: Super Admin, Customer, Farmer, Delivery, Combos/Subscriptions/Reports
+- Run `npm run migrate` & `npm run seed` once `DATABASE_URL` is added to `apps/api/.env`.
+- Milestone 3: Super Admin Portal (Farmer approvals, Dynamic Categories/Units, Products, Pricing & Margins, Inventory, Orders).
+- Milestone 4–7: Customer Storefront/Cart/Orders/Subscriptions, Farmer Portal, Delivery Portal, Reports & Audit Logs.
 
 ---
 
 ## Known Errors
 
-- None.
+- None. (`npm run test --workspace=@smart-dairy/api`: 3/3 passed; `npm run build`: 0 errors.)
 
 ---
 
 ## Next Development Task
 
-1. Connect your private `smart-dairy` GitHub repo and push `develop`.
-2. Set up a free Supabase PostgreSQL project (`DATABASE_URL` in `apps/api/.env`) so we can run Milestone 2 migrations and build real authentication.
+1. Add free Supabase PostgreSQL `DATABASE_URL` to `apps/api/.env` and run `npm run migrate --workspace=@smart-dairy/api` + `npm run seed --workspace=@smart-dairy/api`.
+2. Begin **Milestone 3: Super Admin Portal**.
