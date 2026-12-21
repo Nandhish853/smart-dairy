@@ -4,6 +4,7 @@ import { pool } from '../../db/pool.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js';
 import { hashPassword } from '../../utils/auth.js';
 import { calculateProductMargin, slugify } from '../../utils/pricing.js';
+import { calculateNetProfit } from '../../utils/promotions.js';
 
 export const adminRouter = Router();
 
@@ -888,6 +889,523 @@ adminRouter.patch('/orders/:id/status', async (req: AuthenticatedRequest, res) =
     });
   } finally {
     client.release();
+  }
+});
+
+// GET /api/v1/admin/audit-logs
+adminRouter.get('/audit-logs', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT al.id, al.actor_role, al.action, al.entity_type, al.entity_id, al.metadata, al.created_at,
+              u.email AS actor_email
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.actor_id
+       ORDER BY al.created_at DESC
+       LIMIT 100`,
+    );
+    res.json({ success: true, data: { logs: result.rows } });
+  } catch (err) {
+    console.error('Audit logs error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load audit logs.' },
+    });
+  }
+});
+
+// --- COMBO OFFERS ---
+
+adminRouter.get('/combos', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const combosRes = await db.query(
+      `SELECT * FROM combo_offers ORDER BY created_at DESC`,
+    );
+    const itemsRes = await db.query(
+      `SELECT ci.combo_id, ci.product_id, ci.quantity, p.name AS product_name,
+              p.unit_quantity, p.unit_type, p.selling_price, p.purchase_price
+       FROM combo_offer_items ci
+       JOIN products p ON p.id = ci.product_id`,
+    );
+
+    const itemsByCombo = itemsRes.rows.reduce<Record<string, typeof itemsRes.rows>>((acc, row) => {
+      const key = String(row.combo_id);
+      acc[key] = acc[key] || [];
+      acc[key].push(row);
+      return acc;
+    }, {});
+
+    const combos = combosRes.rows.map((combo) => {
+      const items = itemsByCombo[String(combo.id)] || [];
+      const normalPrice = items.reduce(
+        (sum, i) => sum + Number(i.selling_price) * Number(i.quantity),
+        0,
+      );
+      const comboCost = items.reduce(
+        (sum, i) => sum + Number(i.purchase_price) * Number(i.quantity),
+        0,
+      );
+      return {
+        ...combo,
+        items,
+        normal_price: Math.round(normalPrice * 100) / 100,
+        combo_cost: Math.round(comboCost * 100) / 100,
+        expected_margin: Math.round((Number(combo.offer_price) - comboCost) * 100) / 100,
+      };
+    });
+
+    res.json({ success: true, data: { combos } });
+  } catch (err) {
+    console.error('List combos error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to load combo offers.' },
+    });
+  }
+});
+
+const createComboSchema = z.object({
+  title: z.string().trim().min(2).max(180),
+  description: z.string().trim().max(500).optional(),
+  offerPrice: z.coerce.number().min(0),
+  startDate: z.string().min(1),
+  endDate: z.string().min(1),
+  maxRedemptions: z.coerce.number().int().positive().nullable().optional(),
+  perCustomerLimit: z.coerce.number().int().positive().nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.coerce.number().positive(),
+      }),
+    )
+    .min(2, 'A combo offer must include at least 2 products.'),
+});
+
+adminRouter.post('/combos', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createComboSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid combo.' },
+    });
+    return;
+  }
+
+  const input = parsed.data;
+  if (new Date(input.endDate) <= new Date(input.startDate)) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_DATES', message: 'End date must be after start date.' },
+    });
+    return;
+  }
+
+  const slug = `${slugify(input.title)}-${Date.now().toString(36)}`;
+  const client = await db.connect();
+
+  try {
+    await client.query('BEGIN');
+    const comboRes = await client.query<{ id: string }>(
+      `INSERT INTO combo_offers (
+        title, slug, description, offer_price, start_date, end_date,
+        max_redemptions, per_customer_limit, is_active
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE)
+      RETURNING *`,
+      [
+        input.title,
+        slug,
+        input.description || null,
+        input.offerPrice,
+        input.startDate,
+        input.endDate,
+        input.maxRedemptions ?? null,
+        input.perCustomerLimit ?? null,
+      ],
+    );
+
+    const comboId = comboRes.rows[0].id;
+    for (const item of input.items) {
+      await client.query(
+        `INSERT INTO combo_offer_items (combo_id, product_id, quantity) VALUES ($1, $2, $3)`,
+        [comboId, item.productId, item.quantity],
+      );
+    }
+
+    await writeAuditLog(client, req, 'COMBO_CREATED', 'combo', comboId, {
+      title: input.title,
+      offerPrice: input.offerPrice,
+    });
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { combo: comboRes.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create combo error:', err);
+    res.status(400).json({
+      success: false,
+      error: { code: 'COMBO_CREATE_FAILED', message: 'Could not create combo offer.' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+adminRouter.patch('/combos/:id/toggle', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE combo_offers SET is_active = NOT is_active, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      [req.params.id],
+    );
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Combo not found.' } });
+      return;
+    }
+    await writeAuditLog(client, req, 'COMBO_TOGGLED', 'combo', String(req.params.id), {
+      isActive: updated.rows[0].is_active,
+    });
+    await client.query('COMMIT');
+    res.json({ success: true, data: { combo: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Toggle combo error:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to toggle combo.' } });
+  } finally {
+    client.release();
+  }
+});
+
+// --- COUPONS ---
+
+adminRouter.get('/coupons', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+  try {
+    const result = await db.query('SELECT * FROM coupons ORDER BY created_at DESC');
+    res.json({ success: true, data: { coupons: result.rows } });
+  } catch (err) {
+    console.error('List coupons error:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load coupons.' } });
+  }
+});
+
+const createCouponSchema = z.object({
+  code: z.string().trim().min(3).max(40).toUpperCase(),
+  discountType: z.enum(['PERCENT', 'FIXED']),
+  discountValue: z.coerce.number().positive(),
+  minOrderAmount: z.coerce.number().min(0).default(0),
+  maxDiscountAmount: z.coerce.number().min(0).nullable().optional(),
+  startDate: z.string().min(1),
+  endDate: z.string().min(1),
+  maxRedemptions: z.coerce.number().int().positive().nullable().optional(),
+});
+
+adminRouter.post('/coupons', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createCouponSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid coupon.' },
+    });
+    return;
+  }
+
+  const input = parsed.data;
+  if (input.discountType === 'PERCENT' && input.discountValue > 90) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'INVALID_DISCOUNT', message: 'Percentage discount cannot exceed 90%.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const created = await client.query<{ id: string }>(
+      `INSERT INTO coupons (
+        code, discount_type, discount_value, min_order_amount, max_discount_amount,
+        start_date, end_date, max_redemptions
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      RETURNING *`,
+      [
+        input.code,
+        input.discountType,
+        input.discountValue,
+        input.minOrderAmount,
+        input.maxDiscountAmount ?? null,
+        input.startDate,
+        input.endDate,
+        input.maxRedemptions ?? null,
+      ],
+    );
+    await writeAuditLog(client, req, 'COUPON_CREATED', 'coupon', created.rows[0].id, { code: input.code });
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { coupon: created.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create coupon error:', err);
+    res.status(400).json({
+      success: false,
+      error: { code: 'COUPON_CREATE_FAILED', message: 'Could not create coupon (duplicate code?).' },
+    });
+  } finally {
+    client.release();
+  }
+});
+
+adminRouter.patch('/coupons/:id/toggle', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE coupons SET is_active = NOT is_active WHERE id = $1 RETURNING *`,
+      [req.params.id],
+    );
+    if (updated.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Coupon not found.' } });
+      return;
+    }
+    await writeAuditLog(client, req, 'COUPON_TOGGLED', 'coupon', String(req.params.id), {
+      isActive: updated.rows[0].is_active,
+    });
+    await client.query('COMMIT');
+    res.json({ success: true, data: { coupon: updated.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Toggle coupon error:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to toggle coupon.' } });
+  } finally {
+    client.release();
+  }
+});
+
+// --- BUSINESS EXPENSES & FINANCIAL REPORTS ---
+
+adminRouter.get('/expenses', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT * FROM business_expenses ORDER BY expense_date DESC, created_at DESC LIMIT 100`,
+    );
+    res.json({ success: true, data: { expenses: result.rows } });
+  } catch (err) {
+    console.error('List expenses error:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to load expenses.' } });
+  }
+});
+
+const createExpenseSchema = z.object({
+  category: z.enum(['DELIVERY_FUEL', 'PACKAGING', 'CHILLING', 'WASTAGE', 'OPERATIONS', 'MARKETING', 'OTHER']),
+  description: z.string().trim().min(2).max(255),
+  amount: z.coerce.number().min(0),
+  expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+adminRouter.post('/expenses', async (req: AuthenticatedRequest, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  const parsed = createExpenseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message || 'Invalid expense.' },
+    });
+    return;
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const created = await client.query<{ id: string }>(
+      `INSERT INTO business_expenses (category, description, amount, expense_date, recorded_by)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [
+        parsed.data.category,
+        parsed.data.description,
+        parsed.data.amount,
+        parsed.data.expenseDate,
+        req.user?.sub || null,
+      ],
+    );
+    await writeAuditLog(client, req, 'EXPENSE_RECORDED', 'expense', created.rows[0].id, parsed.data);
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, data: { expense: created.rows[0] } });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Create expense error:', err);
+    res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed to record expense.' } });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/v1/admin/reports/financial
+adminRouter.get('/reports/financial', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const [totalsRes, expensesRes, wastageRes, dailyRes, subsRes] = await Promise.all([
+      db.query<{
+        order_count: string;
+        gross_revenue: string;
+        discount_total: string;
+        total_cost: string;
+        gross_profit: string;
+      }>(
+        `SELECT COUNT(*)::text AS order_count,
+                COALESCE(SUM(subtotal), 0)::text AS gross_revenue,
+                COALESCE(SUM(discount_total), 0)::text AS discount_total,
+                COALESCE(SUM(total_cost), 0)::text AS total_cost,
+                COALESCE(SUM(gross_profit), 0)::text AS gross_profit
+         FROM orders
+         WHERE order_status != 'CANCELLED'`,
+      ),
+      db.query<{ total_expenses: string }>(
+        `SELECT COALESCE(SUM(amount), 0)::text AS total_expenses FROM business_expenses`,
+      ),
+      db.query<{ wastage_units: string }>(
+        `SELECT COALESCE(ABS(SUM(quantity_delta)), 0)::text AS wastage_units
+         FROM inventory_movements
+         WHERE movement_type = 'WASTAGE'`,
+      ),
+      db.query<{ day: string; order_count: string; revenue: string; profit: string }>(
+        `SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS day,
+                COUNT(*)::text AS order_count,
+                COALESCE(SUM(total_amount), 0)::text AS revenue,
+                COALESCE(SUM(gross_profit), 0)::text AS profit
+         FROM orders
+         WHERE order_status != 'CANCELLED'
+         GROUP BY created_at::date
+         ORDER BY created_at::date DESC
+         LIMIT 14`,
+      ),
+      db.query<{ active_subscriptions: string }>(
+        `SELECT COUNT(*)::text AS active_subscriptions FROM subscriptions WHERE status = 'ACTIVE'`,
+      ),
+    ]);
+
+    const t = totalsRes.rows[0];
+    const grossProfit = Number(t.gross_profit);
+    const totalExpenses = Number(expensesRes.rows[0].total_expenses);
+    const netProfit = calculateNetProfit(grossProfit, totalExpenses);
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          orderCount: Number(t.order_count),
+          activeSubscriptions: Number(subsRes.rows[0].active_subscriptions),
+          grossRevenue: Number(t.gross_revenue),
+          discountTotal: Number(t.discount_total),
+          netSales: Math.round((Number(t.gross_revenue) - Number(t.discount_total)) * 100) / 100,
+          totalProductCost: Number(t.total_cost),
+          grossProfit,
+          totalExpenses,
+          netProfit,
+          wastageUnits: Number(wastageRes.rows[0].wastage_units),
+        },
+        dailySales: dailyRes.rows,
+      },
+    });
+  } catch (err) {
+    console.error('Financial report error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not generate financial report.' },
+    });
+  }
+});
+
+// GET /api/v1/admin/reports/orders.csv
+adminRouter.get('/reports/orders.csv', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const result = await db.query(
+      `SELECT o.order_number, o.created_at, u.full_name, o.order_status,
+              o.payment_method, o.payment_status, o.subtotal, o.discount_total,
+              o.total_amount, o.total_cost, o.gross_profit, o.coupon_code
+       FROM orders o
+       JOIN users u ON u.id = o.customer_id
+       ORDER BY o.created_at DESC`,
+    );
+
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+
+    const headers = [
+      'Order Number',
+      'Date',
+      'Customer',
+      'Order Status',
+      'Payment Method',
+      'Payment Status',
+      'Subtotal',
+      'Discount',
+      'Net Total',
+      'Product Cost',
+      'Gross Profit',
+      'Coupon',
+    ];
+    const rows = result.rows.map((r) =>
+      [
+        r.order_number,
+        new Date(r.created_at as string).toISOString(),
+        r.full_name,
+        r.order_status,
+        r.payment_method,
+        r.payment_status,
+        r.subtotal,
+        r.discount_total,
+        r.total_amount,
+        r.total_cost,
+        r.gross_profit,
+        r.coupon_code || '',
+      ]
+        .map(escapeCsv)
+        .join(','),
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="smart-dairy-orders-report.csv"');
+    res.send([headers.join(','), ...rows].join('\n'));
+  } catch (err) {
+    console.error('CSV export error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Failed to export CSV report.' },
+    });
   }
 });
 

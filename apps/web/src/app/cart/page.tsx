@@ -9,18 +9,33 @@ import {
   createCustomerAddress,
   fetchCustomerAddresses,
   placeCustomerOrder,
+  validateCustomerCoupon,
   type CustomerAddress,
 } from '@/lib/api';
 
 export default function CartPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const { items, subtotal, updateQuantity, removeItem, clearLocalCart, refreshCart } = useCart();
+  const {
+    items,
+    combos,
+    subtotal,
+    updateQuantity,
+    removeItem,
+    updateComboQuantity,
+    clearLocalCart,
+    refreshCart,
+  } = useCart();
 
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'MANUAL_UPI'>('COD');
   const [upiReference, setUpiReference] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
 
@@ -41,7 +56,7 @@ export default function CartPage() {
         setSelectedAddressId(res.addresses[0].id);
       }
     } catch {
-      // Handled via error display if needed
+      // Ignore
     }
   }, [selectedAddressId, user]);
 
@@ -70,6 +85,22 @@ export default function CartPage() {
     }
   }
 
+  async function handleApplyCoupon() {
+    setError(null);
+    if (!couponInput.trim()) return;
+    try {
+      const res = await validateCustomerCoupon({
+        couponCode: couponInput.trim().toUpperCase(),
+        subtotal,
+        hasCombo: combos.length > 0,
+      });
+      setAppliedCoupon({ code: res.couponCode, discountAmount: res.discountAmount });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setError(err instanceof Error ? err.message : 'Invalid coupon code.');
+    }
+  }
+
   async function handleCheckout() {
     setError(null);
     if (!user || user.role !== 'CUSTOMER') {
@@ -87,6 +118,8 @@ export default function CartPage() {
         addressId: selectedAddressId,
         paymentMethod,
         upiReference: paymentMethod === 'MANUAL_UPI' ? upiReference : undefined,
+        couponCode: appliedCoupon?.code,
+        comboItems: combos.map((c) => ({ comboId: c.comboId, quantity: c.quantity })),
         items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
       });
       clearLocalCart();
@@ -99,6 +132,9 @@ export default function CartPage() {
     }
   }
 
+  const finalTotal = Math.max(0, subtotal - (appliedCoupon?.discountAmount || 0));
+  const isEmpty = items.length === 0 && combos.length === 0;
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-bold text-[var(--sd-forest)]">Shopping Cart & Checkout</h1>
@@ -109,7 +145,7 @@ export default function CartPage() {
         </div>
       )}
 
-      {items.length === 0 ? (
+      {isEmpty ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[var(--sd-border)] bg-white p-10 text-center">
           <p className="text-base font-semibold text-[var(--sd-forest)]">Your cart is empty</p>
           <Link
@@ -121,8 +157,48 @@ export default function CartPage() {
         </div>
       ) : (
         <div className="mt-6 grid gap-6 lg:grid-cols-3">
-          {/* Cart Items */}
+          {/* Cart Items + Combos */}
           <div className="space-y-3 lg:col-span-2">
+            {combos.map((combo) => (
+              <div
+                key={combo.comboId}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50/50 p-4"
+              >
+                <div>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    COMBO OFFER
+                  </span>
+                  <h2 className="mt-1 font-semibold text-[var(--sd-forest)]">{combo.title}</h2>
+                  <p className="text-xs text-[var(--sd-muted)]">
+                    ₹{combo.offerPrice.toFixed(2)} per bundle
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center rounded-lg border border-[var(--sd-border)] bg-white">
+                    <button
+                      type="button"
+                      onClick={() => updateComboQuantity(combo.comboId, combo.quantity - 1)}
+                      className="px-3 py-1 text-sm font-bold"
+                    >
+                      -
+                    </button>
+                    <span className="px-2 text-sm font-semibold">{combo.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() => updateComboQuantity(combo.comboId, combo.quantity + 1)}
+                      className="px-3 py-1 text-sm font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <span className="w-20 text-right text-sm font-bold text-[var(--sd-forest)]">
+                    ₹{(combo.offerPrice * combo.quantity).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            ))}
+
             {items.map((item) => (
               <div
                 key={item.productId}
@@ -259,6 +335,36 @@ export default function CartPage() {
                   )}
                 </div>
 
+                {/* Coupon Code */}
+                {combos.length === 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--sd-ink)]">
+                      Promo Coupon (Optional)
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        placeholder="e.g., KUPPAM20"
+                        className="flex-1 rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-3 py-2 text-xs uppercase"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleApplyCoupon()}
+                        className="rounded-lg bg-[var(--sd-mint)] px-3 py-2 text-xs font-semibold text-[var(--sd-forest)]"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                    {appliedCoupon && (
+                      <p className="mt-1 text-xs font-semibold text-emerald-800">
+                        {appliedCoupon.code} applied: -₹{appliedCoupon.discountAmount.toFixed(2)}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-[var(--sd-ink)]">
                     Payment Method (₹0 MVP)
@@ -302,16 +408,26 @@ export default function CartPage() {
               </>
             )}
 
-            <div className="border-t border-[var(--sd-border)] pt-3">
-              <div className="flex justify-between text-sm font-bold text-[var(--sd-forest)]">
-                <span>Order Total</span>
+            <div className="space-y-1 border-t border-[var(--sd-border)] pt-3 text-xs">
+              <div className="flex justify-between text-[var(--sd-muted)]">
+                <span>Subtotal</span>
                 <span>₹{subtotal.toFixed(2)}</span>
+              </div>
+              {appliedCoupon && (
+                <div className="flex justify-between text-emerald-800">
+                  <span>Coupon ({appliedCoupon.code})</span>
+                  <span>-₹{appliedCoupon.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-1 text-sm font-bold text-[var(--sd-forest)]">
+                <span>Order Total</span>
+                <span>₹{finalTotal.toFixed(2)}</span>
               </div>
               <button
                 type="button"
                 disabled={placingOrder}
                 onClick={() => void handleCheckout()}
-                className="mt-4 w-full rounded-xl bg-[var(--sd-forest)] py-3 text-sm font-semibold text-white hover:bg-[var(--sd-leaf)] disabled:opacity-60"
+                className="mt-3 w-full rounded-xl bg-[var(--sd-forest)] py-3 text-sm font-semibold text-white hover:bg-[var(--sd-leaf)] disabled:opacity-60"
               >
                 {placingOrder ? 'Placing Order...' : 'Confirm & Place Order'}
               </button>

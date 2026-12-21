@@ -119,3 +119,81 @@ storeRouter.get('/products/:id', async (req, res) => {
     });
   }
 });
+
+// GET /api/v1/store/combos
+storeRouter.get('/combos', async (_req, res) => {
+  const db = ensureDb(res);
+  if (!db) return;
+
+  try {
+    const combosRes = await db.query(
+      `SELECT id, title, slug, description, offer_price, start_date, end_date,
+              max_redemptions, redemption_count
+       FROM combo_offers
+       WHERE is_active = TRUE
+         AND start_date <= NOW()
+         AND end_date >= NOW()
+         AND (max_redemptions IS NULL OR redemption_count < max_redemptions)
+       ORDER BY created_at DESC`,
+    );
+
+    const comboIds = combosRes.rows.map((c) => c.id as string);
+    let itemsByCombo: Record<string, Record<string, unknown>[]> = {};
+
+    if (comboIds.length > 0) {
+      const itemsRes = await db.query(
+        `SELECT ci.combo_id, ci.product_id, ci.quantity, p.name AS product_name,
+                p.unit_quantity, p.unit_type, p.custom_unit_label,
+                p.selling_price, p.stock_quantity, p.status
+         FROM combo_offer_items ci
+         JOIN products p ON p.id = ci.product_id
+         WHERE ci.combo_id = ANY($1::uuid[])`,
+        [comboIds],
+      );
+      itemsByCombo = itemsRes.rows.reduce<Record<string, Record<string, unknown>[]>>((acc, row) => {
+        const key = String(row.combo_id);
+        acc[key] = acc[key] || [];
+        acc[key].push(row);
+        return acc;
+      }, {});
+    }
+
+    const combos = combosRes.rows.map((c) => {
+      const items = itemsByCombo[String(c.id)] || [];
+      const normalPrice = items.reduce(
+        (sum, i) => sum + Number(i.selling_price) * Number(i.quantity),
+        0,
+      );
+      const inStock =
+        items.length > 0 &&
+        items.every(
+          (i) => i.status === 'ACTIVE' && Number(i.stock_quantity) >= Number(i.quantity),
+        );
+
+      return {
+        id: c.id,
+        title: c.title,
+        slug: c.slug,
+        description: c.description,
+        offer_price: c.offer_price,
+        normal_price: Math.round(normalPrice * 100) / 100,
+        savings: Math.max(0, Math.round((normalPrice - Number(c.offer_price)) * 100) / 100),
+        in_stock: inStock,
+        items: items.map((i) => ({
+          product_id: i.product_id,
+          product_name: i.product_name,
+          quantity: i.quantity,
+          unit_label: `${i.unit_quantity} ${i.custom_unit_label || i.unit_type}`,
+        })),
+      };
+    });
+
+    res.json({ success: true, data: { combos } });
+  } catch (err) {
+    console.error('Store combos error:', err);
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Could not load combo offers.' },
+    });
+  }
+});

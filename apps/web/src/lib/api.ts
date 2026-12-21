@@ -453,12 +453,28 @@ export function placeCustomerOrder(payload: {
   addressId: string;
   paymentMethod: 'COD' | 'MANUAL_UPI';
   upiReference?: string;
+  couponCode?: string;
+  comboItems?: { comboId: string; quantity: number }[];
   items?: { productId: string; quantity: number }[];
 }) {
   return apiRequest<{ order: CustomerOrder }>('/api/v1/customer/orders', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function validateCustomerCoupon(payload: {
+  couponCode: string;
+  subtotal: number;
+  hasCombo: boolean;
+}) {
+  return apiRequest<{ couponCode: string; discountAmount: number; finalTotal: number }>(
+    '/api/v1/customer/coupons/validate',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function fetchCustomerSubscriptions() {
@@ -660,4 +676,163 @@ export function updateDeliveryOrderStatus(
     method: 'PATCH',
     body: JSON.stringify({ orderStatus, markCodPaid }),
   });
+}
+
+// --- Milestone 7: Combos, Coupons, Expenses & Financial Reports ---
+
+export interface StoreCombo {
+  id: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  offer_price: string;
+  normal_price: number;
+  savings: number;
+  in_stock: boolean;
+  items: {
+    product_id: string;
+    product_name: string;
+    quantity: string;
+    unit_label: string;
+  }[];
+}
+
+export interface AdminCombo {
+  id: string;
+  title: string;
+  description: string | null;
+  offer_price: string;
+  normal_price: number;
+  combo_cost: number;
+  expected_margin: number;
+  start_date: string;
+  end_date: string;
+  redemption_count: number;
+  max_redemptions: number | null;
+  is_active: boolean;
+  items: { product_name: string; quantity: string; unit_type: string }[];
+}
+
+export interface AdminCoupon {
+  id: string;
+  code: string;
+  discount_type: 'PERCENT' | 'FIXED';
+  discount_value: string;
+  min_order_amount: string;
+  max_discount_amount: string | null;
+  start_date: string;
+  end_date: string;
+  redemption_count: number;
+  is_active: boolean;
+}
+
+export interface AdminExpense {
+  id: string;
+  category: string;
+  description: string;
+  amount: string;
+  expense_date: string;
+}
+
+export interface FinancialReport {
+  summary: {
+    orderCount: number;
+    activeSubscriptions: number;
+    grossRevenue: number;
+    discountTotal: number;
+    netSales: number;
+    totalProductCost: number;
+    grossProfit: number;
+    totalExpenses: number;
+    netProfit: number;
+    wastageUnits: number;
+  };
+  dailySales: { day: string; order_count: string; revenue: string; profit: string }[];
+}
+
+export function fetchStoreCombos() {
+  return apiRequest<{ combos: StoreCombo[] }>('/api/v1/store/combos');
+}
+
+export function fetchAdminCombos() {
+  return apiRequest<{ combos: AdminCombo[] }>('/api/v1/admin/combos');
+}
+
+export function createAdminCombo(payload: {
+  title: string;
+  description?: string;
+  offerPrice: number;
+  startDate: string;
+  endDate: string;
+  maxRedemptions?: number | null;
+  perCustomerLimit?: number | null;
+  items: { productId: string; quantity: number }[];
+}) {
+  return apiRequest<{ combo: AdminCombo }>('/api/v1/admin/combos', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleAdminCombo(id: string) {
+  return apiRequest<{ combo: AdminCombo }>(`/api/v1/admin/combos/${id}/toggle`, {
+    method: 'PATCH',
+  });
+}
+
+export function fetchAdminCoupons() {
+  return apiRequest<{ coupons: AdminCoupon[] }>('/api/v1/admin/coupons');
+}
+
+export function createAdminCoupon(payload: {
+  code: string;
+  discountType: 'PERCENT' | 'FIXED';
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  startDate: string;
+  endDate: string;
+  maxRedemptions?: number | null;
+}) {
+  return apiRequest<{ coupon: AdminCoupon }>('/api/v1/admin/coupons', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleAdminCoupon(id: string) {
+  return apiRequest<{ coupon: AdminCoupon }>(`/api/v1/admin/coupons/${id}/toggle`, {
+    method: 'PATCH',
+  });
+}
+
+export function fetchAdminExpenses() {
+  return apiRequest<{ expenses: AdminExpense[] }>('/api/v1/admin/expenses');
+}
+
+export function createAdminExpense(payload: {
+  category:
+    | 'DELIVERY_FUEL'
+    | 'PACKAGING'
+    | 'CHILLING'
+    | 'WASTAGE'
+    | 'OPERATIONS'
+    | 'MARKETING'
+    | 'OTHER';
+  description: string;
+  amount: number;
+  expenseDate: string;
+}) {
+  return apiRequest<{ expense: AdminExpense }>('/api/v1/admin/expenses', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminFinancialReport() {
+  return apiRequest<FinancialReport>('/api/v1/admin/reports/financial');
+}
+
+export function getAdminOrdersCsvUrl() {
+  return `${API_BASE}/api/v1/admin/reports/orders.csv`;
 }

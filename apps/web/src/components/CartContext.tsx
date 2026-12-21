@@ -6,6 +6,7 @@ import {
   fetchCustomerCart,
   removeCustomerCartItem,
   upsertCustomerCartItem,
+  type StoreCombo,
   type StoreProduct,
 } from '@/lib/api';
 
@@ -18,25 +19,48 @@ export interface LocalCartItem {
   quantity: number;
 }
 
+export interface LocalCartCombo {
+  comboId: string;
+  title: string;
+  offerPrice: number;
+  quantity: number;
+}
+
 interface CartContextValue {
   items: LocalCartItem[];
+  combos: LocalCartCombo[];
   totalItems: number;
   subtotal: number;
   addItem: (product: StoreProduct, quantity?: number) => Promise<void>;
   updateQuantity: (productId: string, quantity: number) => Promise<void>;
   removeItem: (productId: string) => Promise<void>;
+  addCombo: (combo: StoreCombo) => void;
+  updateComboQuantity: (comboId: string, quantity: number) => void;
   clearLocalCart: () => void;
   refreshCart: () => Promise<void>;
 }
 
 const STORAGE_KEY = 'smart_dairy_guest_cart';
+const COMBO_STORAGE_KEY = 'smart_dairy_combo_cart';
 const CartContext = createContext<CartContextValue | undefined>(undefined);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [items, setItems] = useState<LocalCartItem[]>([]);
+  const [combos, setCombos] = useState<LocalCartCombo[]>([]);
 
   const refreshCart = useCallback(async () => {
+    if (typeof window !== 'undefined') {
+      try {
+        const rawCombos = window.localStorage.getItem(COMBO_STORAGE_KEY);
+        if (rawCombos) {
+          setCombos(JSON.parse(rawCombos) as LocalCartCombo[]);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     if (user?.role === 'CUSTOMER') {
       try {
         const res = await fetchCustomerCart();
@@ -52,7 +76,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       } catch {
-        // Fallback to local if API unreachable
+        // Fallback to local
       }
     }
 
@@ -64,7 +88,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch {
-        // Ignore storage errors
+        // Ignore
       }
     }
     setItems([]);
@@ -78,6 +102,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems(next);
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    }
+  }
+
+  function persistCombos(next: LocalCartCombo[]) {
+    setCombos(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(COMBO_STORAGE_KEY, JSON.stringify(next));
     }
   }
 
@@ -148,16 +179,66 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [items, refreshCart, user],
   );
 
+  const addCombo = useCallback(
+    (combo: StoreCombo) => {
+      const existing = combos.find((c) => c.comboId === combo.id);
+      const next = existing
+        ? combos.map((c) => (c.comboId === combo.id ? { ...c, quantity: c.quantity + 1 } : c))
+        : [
+            ...combos,
+            {
+              comboId: combo.id,
+              title: combo.title,
+              offerPrice: Number(combo.offer_price),
+              quantity: 1,
+            },
+          ];
+      persistCombos(next);
+    },
+    [combos],
+  );
+
+  const updateComboQuantity = useCallback(
+    (comboId: string, quantity: number) => {
+      if (quantity <= 0) {
+        persistCombos(combos.filter((c) => c.comboId !== comboId));
+        return;
+      }
+      persistCombos(combos.map((c) => (c.comboId === comboId ? { ...c, quantity } : c)));
+    },
+    [combos],
+  );
+
   const clearLocalCart = useCallback(() => {
     persistLocal([]);
+    persistCombos([]);
   }, []);
 
-  const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = Math.round(items.reduce((sum, i) => sum + i.effectivePrice * i.quantity, 0) * 100) / 100;
+  const totalItems =
+    items.reduce((sum, i) => sum + i.quantity, 0) + combos.reduce((sum, c) => sum + c.quantity, 0);
+
+  const subtotal =
+    Math.round(
+      (items.reduce((sum, i) => sum + i.effectivePrice * i.quantity, 0) +
+        combos.reduce((sum, c) => sum + c.offerPrice * c.quantity, 0)) *
+        100,
+    ) / 100;
 
   return (
     <CartContext.Provider
-      value={{ items, totalItems, subtotal, addItem, updateQuantity, removeItem, clearLocalCart, refreshCart }}
+      value={{
+        items,
+        combos,
+        totalItems,
+        subtotal,
+        addItem,
+        updateQuantity,
+        removeItem,
+        addCombo,
+        updateComboQuantity,
+        clearLocalCart,
+        refreshCart,
+      }}
     >
       {children}
     </CartContext.Provider>

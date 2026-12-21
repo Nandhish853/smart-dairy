@@ -7,28 +7,51 @@ import {
   adjustProductStock,
   assignOrderDeliveryPartner,
   createAdminCategory,
+  createAdminCombo,
+  createAdminCoupon,
   createAdminDeliveryPartner,
+  createAdminExpense,
   createAdminProduct,
   fetchAdminAuditLogs,
   fetchAdminCategories,
+  fetchAdminCombos,
+  fetchAdminCoupons,
   fetchAdminDeliveryPartners,
+  fetchAdminExpenses,
   fetchAdminFarmers,
+  fetchAdminFinancialReport,
   fetchAdminOrders,
   fetchAdminOverview,
   fetchAdminProducts,
+  getAdminOrdersCsvUrl,
+  toggleAdminCombo,
+  toggleAdminCoupon,
   updateAdminOrderStatus,
   updateAdminProductStatus,
   updateFarmerVerification,
   updateProductPricing,
   type AdminCategory,
+  type AdminCombo,
+  type AdminCoupon,
   type AdminDeliveryPartner,
+  type AdminExpense,
   type AdminFarmer,
   type AdminOrder,
   type AdminProduct,
   type AuditLogItem,
+  type FinancialReport,
 } from '@/lib/api';
 
-type AdminTab = 'overview' | 'farmers' | 'categories' | 'products' | 'orders' | 'delivery' | 'audit';
+type AdminTab =
+  | 'overview'
+  | 'farmers'
+  | 'categories'
+  | 'products'
+  | 'promotions'
+  | 'orders'
+  | 'delivery'
+  | 'reports'
+  | 'audit';
 
 export default function AdminPortalPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -42,7 +65,33 @@ export default function AdminPortalPage() {
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [partners, setPartners] = useState<AdminDeliveryPartner[]>([]);
+  const [combos, setCombos] = useState<AdminCombo[]>([]);
+  const [coupons, setCoupons] = useState<AdminCoupon[]>([]);
+  const [expenses, setExpenses] = useState<AdminExpense[]>([]);
+  const [report, setReport] = useState<FinancialReport | null>(null);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
+
+  // Combo form
+  const [comboTitle, setComboTitle] = useState('');
+  const [comboOfferPrice, setComboOfferPrice] = useState('100');
+  const [comboProd1, setComboProd1] = useState('');
+  const [comboQty1, setComboQty1] = useState('1');
+  const [comboProd2, setComboProd2] = useState('');
+  const [comboQty2, setComboQty2] = useState('1');
+
+  // Coupon form
+  const [couponCode, setCouponCode] = useState('');
+  const [couponType, setCouponType] = useState<'PERCENT' | 'FIXED'>('PERCENT');
+  const [couponVal, setCouponVal] = useState('10');
+  const [couponMin, setCouponMin] = useState('100');
+
+  // Expense form
+  const [expCategory, setExpCategory] = useState<
+    'DELIVERY_FUEL' | 'PACKAGING' | 'CHILLING' | 'WASTAGE' | 'OPERATIONS' | 'MARKETING' | 'OTHER'
+  >('DELIVERY_FUEL');
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmt, setExpAmt] = useState('');
+  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   // Delivery partner form
   const [dpName, setDpName] = useState('');
@@ -72,13 +121,17 @@ export default function AdminPortalPage() {
     setLoading(true);
     setError(null);
     try {
-      const [ov, fa, ca, pr, or, dp, au] = await Promise.all([
+      const [ov, fa, ca, pr, or, dp, co, cp, ex, rp, au] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminFarmers(),
         fetchAdminCategories(),
         fetchAdminProducts(),
         fetchAdminOrders(),
         fetchAdminDeliveryPartners(),
+        fetchAdminCombos(),
+        fetchAdminCoupons(),
+        fetchAdminExpenses(),
+        fetchAdminFinancialReport(),
         fetchAdminAuditLogs(),
       ]);
       setOverview(ov);
@@ -87,9 +140,17 @@ export default function AdminPortalPage() {
       setProducts(pr.products);
       setOrders(or.orders);
       setPartners(dp.partners);
+      setCombos(co.combos);
+      setCoupons(cp.coupons);
+      setExpenses(ex.expenses);
+      setReport(rp);
       setLogs(au.logs);
       if (ca.categories.length > 0 && !prodCatId) {
         setProdCatId(ca.categories[0].id);
+      }
+      if (pr.products.length > 0 && !comboProd1) {
+        setComboProd1(pr.products[0].id);
+        setComboProd2(pr.products[1]?.id || pr.products[0].id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load admin data.');
@@ -207,6 +268,78 @@ export default function AdminPortalPage() {
     }
   }
 
+  async function handleCreateCombo(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (!comboProd1 || !comboProd2 || comboProd1 === comboProd2) {
+      setError('Please select two distinct products for a combo offer.');
+      return;
+    }
+    const now = new Date();
+    const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    try {
+      await createAdminCombo({
+        title: comboTitle,
+        offerPrice: Number(comboOfferPrice),
+        startDate: now.toISOString(),
+        endDate: nextMonth.toISOString(),
+        items: [
+          { productId: comboProd1, quantity: Number(comboQty1) },
+          { productId: comboProd2, quantity: Number(comboQty2) },
+        ],
+      });
+      setComboTitle('');
+      setNotice('Combo offer created and activated.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create combo offer.');
+    }
+  }
+
+  async function handleCreateCoupon(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const now = new Date();
+    const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    try {
+      await createAdminCoupon({
+        code: couponCode,
+        discountType: couponType,
+        discountValue: Number(couponVal),
+        minOrderAmount: Number(couponMin),
+        startDate: now.toISOString(),
+        endDate: nextMonth.toISOString(),
+      });
+      setCouponCode('');
+      setNotice('Coupon created.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create coupon.');
+    }
+  }
+
+  async function handleCreateExpense(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await createAdminExpense({
+        category: expCategory,
+        description: expDesc,
+        amount: Number(expAmt),
+        expenseDate: expDate,
+      });
+      setExpDesc('');
+      setExpAmt('');
+      setNotice('Business expense recorded.');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record expense.');
+    }
+  }
+
   const previewMargin = Number(prodSelling || 0) - Number(prodPurchase || 0);
 
   return (
@@ -233,8 +366,10 @@ export default function AdminPortalPage() {
                 ['farmers', `Farmers (${farmers.length})`],
                 ['categories', `Categories (${categories.length})`],
                 ['products', `Products & Pricing (${products.length})`],
+                ['promotions', `Combos & Coupons (${combos.length + coupons.length})`],
                 ['orders', `Orders (${orders.length})`],
                 ['delivery', `Delivery Team (${partners.length})`],
+                ['reports', 'Reports & Profit'],
                 ['audit', 'Audit Logs'],
               ] as const
             ).map(([key, label]) => (
@@ -719,6 +854,336 @@ export default function AdminPortalPage() {
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* PROMOTIONS (COMBOS & COUPONS) TAB */}
+          {tab === 'promotions' && (
+            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+              {/* Combo Offers */}
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleCreateCombo}
+                  className="space-y-3 rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4"
+                >
+                  <h2 className="text-sm font-bold text-[var(--sd-forest)]">
+                    Create Combo Offer (e.g., Milk + Coconut = ₹100)
+                  </h2>
+                  <input
+                    type="text"
+                    required
+                    value={comboTitle}
+                    onChange={(e) => setComboTitle(e.target.value)}
+                    placeholder="Combo Title"
+                    className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={comboOfferPrice}
+                    onChange={(e) => setComboOfferPrice(e.target.value)}
+                    placeholder="Combo Offer Price (₹)"
+                    className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={comboProd1}
+                      onChange={(e) => setComboProd1(e.target.value)}
+                      className="col-span-2 rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (₹{p.selling_price})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      value={comboQty1}
+                      onChange={(e) => setComboQty1(e.target.value)}
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={comboProd2}
+                      onChange={(e) => setComboProd2(e.target.value)}
+                      className="col-span-2 rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (₹{p.selling_price})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      value={comboQty2}
+                      onChange={(e) => setComboQty2(e.target.value)}
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-[var(--sd-forest)] py-2 text-xs font-semibold text-white"
+                  >
+                    Publish Combo Offer
+                  </button>
+                </form>
+
+                <div className="space-y-2">
+                  {combos.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--sd-border)] bg-white p-3.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[var(--sd-forest)]">{c.title}</p>
+                        <p className="text-[var(--sd-muted)]">
+                          Offer: ₹{c.offer_price} (Normal: ₹{c.normal_price}) • Margin: ₹
+                          {c.expected_margin} • Redeemed: {c.redemption_count}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void toggleAdminCombo(c.id).then(loadData)}
+                        className="rounded-lg border border-[var(--sd-border)] px-3 py-1 font-semibold"
+                      >
+                        {c.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Coupons */}
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleCreateCoupon}
+                  className="space-y-3 rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4"
+                >
+                  <h2 className="text-sm font-bold text-[var(--sd-forest)]">Create Promo Coupon</h2>
+                  <input
+                    type="text"
+                    required
+                    value={couponCode}
+                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                    placeholder="Coupon Code (e.g., KUPPAM10)"
+                    className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm uppercase"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={couponType}
+                      onChange={(e) => setCouponType(e.target.value as typeof couponType)}
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    >
+                      <option value="PERCENT">% Percent</option>
+                      <option value="FIXED">₹ Fixed</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={couponVal}
+                      onChange={(e) => setCouponVal(e.target.value)}
+                      placeholder="Value"
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={couponMin}
+                      onChange={(e) => setCouponMin(e.target.value)}
+                      placeholder="Min Order ₹"
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-[var(--sd-forest)] py-2 text-xs font-semibold text-white"
+                  >
+                    Create Coupon
+                  </button>
+                </form>
+
+                <div className="space-y-2">
+                  {coupons.map((cp) => (
+                    <div
+                      key={cp.id}
+                      className="flex items-center justify-between rounded-xl border border-[var(--sd-border)] bg-white p-3.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[var(--sd-forest)]">{cp.code}</p>
+                        <p className="text-[var(--sd-muted)]">
+                          {cp.discount_type === 'PERCENT'
+                            ? `${cp.discount_value}% OFF`
+                            : `₹${cp.discount_value} OFF`}{' '}
+                          • Min ₹{cp.min_order_amount} • Used: {cp.redemption_count}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void toggleAdminCoupon(cp.id).then(loadData)}
+                        className="rounded-lg border border-[var(--sd-border)] px-3 py-1 font-semibold"
+                      >
+                        {cp.is_active ? 'Disable' : 'Enable'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* REPORTS & EXPENSES TAB */}
+          {tab === 'reports' && report && (
+            <div className="mt-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-bold text-[var(--sd-forest)]">
+                  Financial Control (Revenue vs. Cost vs. Net Profit)
+                </h2>
+                <a
+                  href={getAdminOrdersCsvUrl()}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-xl bg-[var(--sd-forest)] px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Download Orders CSV (Excel)
+                </a>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4">
+                  <p className="text-xs text-[var(--sd-muted)]">Net Sales Revenue</p>
+                  <p className="mt-1 text-xl font-bold text-[var(--sd-forest)]">
+                    ₹{report.summary.netSales.toFixed(2)}
+                  </p>
+                  <p className="text-[11px] text-[var(--sd-muted)]">
+                    Discounts: -₹{report.summary.discountTotal.toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4">
+                  <p className="text-xs text-[var(--sd-muted)]">Product Cost + Expenses</p>
+                  <p className="mt-1 text-xl font-bold text-[var(--sd-ink)]">
+                    ₹{(report.summary.totalProductCost + report.summary.totalExpenses).toFixed(2)}
+                  </p>
+                  <p className="text-[11px] text-[var(--sd-muted)]">
+                    Expenses: ₹{report.summary.totalExpenses.toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--sd-border)] bg-[var(--sd-mint)] p-4">
+                  <p className="text-xs text-[var(--sd-leaf)]">Gross Product Profit</p>
+                  <p className="mt-1 text-xl font-bold text-[var(--sd-forest)]">
+                    ₹{report.summary.grossProfit.toFixed(2)}
+                  </p>
+                </div>
+                <div
+                  className={`rounded-xl border p-4 ${
+                    report.summary.netProfit >= 0
+                      ? 'border-emerald-200 bg-emerald-50'
+                      : 'border-red-200 bg-red-50'
+                  }`}
+                >
+                  <p className="text-xs font-semibold">True Net Profit</p>
+                  <p className="mt-1 text-xl font-bold">
+                    ₹{report.summary.netProfit.toFixed(2)}
+                  </p>
+                  <p className="text-[11px]">
+                    Active Subs: {report.summary.activeSubscriptions} • Wastage:{' '}
+                    {report.summary.wastageUnits}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-6 lg:grid-cols-2">
+                <form
+                  onSubmit={handleCreateExpense}
+                  className="space-y-3 rounded-xl border border-[var(--sd-border)] bg-[var(--sd-cream)] p-4"
+                >
+                  <h3 className="text-sm font-bold text-[var(--sd-forest)]">
+                    Record Business Expense
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={expCategory}
+                      onChange={(e) => setExpCategory(e.target.value as typeof expCategory)}
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2.5 py-2 text-xs"
+                    >
+                      {[
+                        'DELIVERY_FUEL',
+                        'PACKAGING',
+                        'CHILLING',
+                        'WASTAGE',
+                        'OPERATIONS',
+                        'MARKETING',
+                        'OTHER',
+                      ].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="date"
+                      required
+                      value={expDate}
+                      onChange={(e) => setExpDate(e.target.value)}
+                      className="rounded-lg border border-[var(--sd-border)] bg-white px-2.5 py-2 text-xs"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={expDesc}
+                    onChange={(e) => setExpDesc(e.target.value)}
+                    placeholder="Expense description (e.g., Morning rider petrol)"
+                    className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={expAmt}
+                    onChange={(e) => setExpAmt(e.target.value)}
+                    placeholder="Amount (₹)"
+                    className="w-full rounded-lg border border-[var(--sd-border)] bg-white px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-[var(--sd-forest)] py-2 text-xs font-semibold text-white"
+                  >
+                    Save Expense
+                  </button>
+                </form>
+
+                <div className="space-y-2">
+                  <h3 className="text-sm font-bold text-[var(--sd-forest)]">Recent Expenses</h3>
+                  {expenses.length === 0 ? (
+                    <p className="text-xs text-[var(--sd-muted)]">No expenses recorded yet.</p>
+                  ) : (
+                    expenses.slice(0, 8).map((ex) => (
+                      <div
+                        key={ex.id}
+                        className="flex justify-between rounded-xl border border-[var(--sd-border)] bg-white p-3 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-[var(--sd-forest)]">
+                            {ex.category}
+                          </span>{' '}
+                          — {ex.description}
+                        </div>
+                        <span className="font-bold text-red-700">-₹{ex.amount}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             </div>
           )}
