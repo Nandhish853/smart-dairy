@@ -54,6 +54,14 @@ type AdminTab =
   | 'audit';
 
 export default function AdminPortalPage() {
+  return (
+    <RoleGuard allowedRoles={['ADMIN', 'SUPER_ADMIN']} portalName="Super Admin Portal">
+      <AdminPortalContent />
+    </RoleGuard>
+  );
+}
+
+function AdminPortalContent() {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -343,8 +351,7 @@ export default function AdminPortalPage() {
   const previewMargin = Number(prodSelling || 0) - Number(prodPurchase || 0);
 
   return (
-    <RoleGuard allowedRoles={['ADMIN', 'SUPER_ADMIN']} portalName="Super Admin Portal">
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -1211,6 +1218,5 @@ export default function AdminPortalPage() {
           )}
         </div>
       </div>
-    </RoleGuard>
   );
 }

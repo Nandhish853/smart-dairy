@@ -29,13 +29,13 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--sd-border)] bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--sd-forest)] text-sm font-bold text-white shadow-sm">
+    <header className="sticky top-0 z-40 border-b border-[var(--sd-border)] bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--sd-forest)] text-sm font-bold text-white shadow-sm">
             SD
           </span>
-          <div>
+          <div className="whitespace-nowrap">
             <span className="block text-base font-bold tracking-tight text-[var(--sd-forest)]">
               Smart Dairy
             </span>
@@ -46,14 +46,14 @@ export function Navbar() {
         </Link>
 
         {/* Desktop navigation */}
-        <nav className="hidden items-center gap-1.5 md:flex">
+        <nav className="hidden items-center gap-1 lg:flex">
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
                   active
                     ? 'bg-[var(--sd-forest)] text-white'
                     : 'text-[var(--sd-muted)] hover:bg-[var(--sd-mint)] hover:text-[var(--sd-forest)]'
@@ -66,10 +66,10 @@ export function Navbar() {
         </nav>
 
         {/* Desktop auth & cart actions */}
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <Link
             href="/cart"
-            className="rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
+            className="whitespace-nowrap rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
           >
             Cart ({totalItems})
           </Link>
@@ -77,13 +77,16 @@ export function Navbar() {
             <span className="text-xs text-[var(--sd-muted)]">...</span>
           ) : user ? (
             <>
-              <span className="rounded-lg bg-[var(--sd-mint)] px-2.5 py-1 text-xs font-semibold text-[var(--sd-forest)]">
-                {user.fullName} ({user.role})
+              <span
+                title={`${user.fullName} (${user.role})`}
+                className="max-w-[165px] truncate rounded-lg bg-[var(--sd-mint)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sd-forest)]"
+              >
+                {user.fullName}
               </span>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-ink)] hover:bg-[var(--sd-cream)]"
+                className="whitespace-nowrap rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold text-[var(--sd-ink)] hover:bg-[var(--sd-cream)]"
               >
                 Sign Out
               </button>
@@ -92,13 +95,13 @@ export function Navbar() {
             <>
               <Link
                 href="/login"
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
+                className="whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--sd-forest)] hover:bg-[var(--sd-mint)]"
               >
                 Sign In
               </Link>
               <Link
                 href="/register"
-                className="rounded-lg bg-[var(--sd-forest)] px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-[var(--sd-leaf)]"
+                className="whitespace-nowrap rounded-lg bg-[var(--sd-forest)] px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-[var(--sd-leaf)]"
               >
                 Register
               </Link>
@@ -106,11 +109,11 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile cart & menu toggle */}
-        <div className="flex items-center gap-2 md:hidden">
+        {/* Mobile / tablet cart & menu toggle */}
+        <div className="flex items-center gap-2 lg:hidden">
           <Link
             href="/cart"
-            className="rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sd-forest)]"
+            className="whitespace-nowrap rounded-lg border border-[var(--sd-border)] bg-[var(--sd-cream)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sd-forest)]"
           >
             Cart ({totalItems})
           </Link>
@@ -128,7 +131,7 @@ export function Navbar() {
 
       {/* Mobile navigation drawer */}
       {menuOpen && (
-        <nav className="border-t border-[var(--sd-border)] bg-white px-4 py-3 md:hidden">
+        <nav className="border-t border-[var(--sd-border)] bg-white px-4 py-3 lg:hidden">
           <div className="flex flex-col gap-1.5">
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.href;
@@ -150,13 +153,13 @@ export function Navbar() {
             <div className="mt-2 border-t border-[var(--sd-border)] pt-2">
               {user ? (
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-[var(--sd-forest)]">
+                  <span className="truncate text-xs font-semibold text-[var(--sd-forest)]">
                     {user.fullName} ({user.role})
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleLogout()}
-                    className="rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold"
+                    className="shrink-0 rounded-lg border border-[var(--sd-border)] px-3 py-1.5 text-xs font-semibold"
                   >
                     Sign Out
                   </button>

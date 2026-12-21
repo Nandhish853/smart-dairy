@@ -16,6 +16,14 @@ import { FARMER_COPY } from '@/lib/farmerI18n';
 type FarmerTab = 'products' | 'orders' | 'profile';
 
 export default function FarmerPortalPage() {
+  return (
+    <RoleGuard allowedRoles={['FARMER']} portalName="Farmer Portal">
+      <FarmerPortalContent />
+    </RoleGuard>
+  );
+}
+
+function FarmerPortalContent() {
   const [lang, setLang] = useState<PreferredLanguage>('en');
   const [tab, setTab] = useState<FarmerTab>('products');
   const [data, setData] = useState<FarmerDashboardData | null>(null);
@@ -131,8 +139,7 @@ export default function FarmerPortalPage() {
         : { cls: 'border-amber-200 bg-amber-50 text-amber-900', text: t.statusPending };
 
   return (
-    <RoleGuard allowedRoles={['FARMER']} portalName="Farmer Portal">
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs sm:p-8">
           {/* Top Bar: Health + Instant EN / తెలుగు / हिन्दी Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -514,6 +521,5 @@ export default function FarmerPortalPage() {
           )}
         </div>
       </div>
-    </RoleGuard>
   );
 }

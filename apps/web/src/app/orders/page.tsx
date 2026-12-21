@@ -12,6 +12,14 @@ import {
 } from '@/lib/api';
 
 export default function OrdersPage() {
+  return (
+    <RoleGuard allowedRoles={['CUSTOMER']} portalName="Customer Orders">
+      <OrdersContent />
+    </RoleGuard>
+  );
+}
+
+function OrdersContent() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,8 +47,7 @@ export default function OrdersPage() {
   }, [loadData]);
 
   return (
-    <RoleGuard allowedRoles={['CUSTOMER']} portalName="Customer Orders">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-[var(--sd-forest)]">My Orders & Addresses</h1>
           <Link
@@ -146,6 +153,5 @@ export default function OrdersPage() {
           </div>
         )}
       </div>
-    </RoleGuard>
   );
 }

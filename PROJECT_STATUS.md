@@ -27,13 +27,13 @@
 - [x] **Milestone 5:** Farmer portal (Telugu, English, Hindi) *(Completed & Verified)*
 - [x] **Milestone 6:** Delivery portal *(Completed & Verified)*
 - [x] **Milestone 7:** Business operations (Combos, Coupons, Expenses, Reports, Audit Logs) *(Completed & Verified)*
-- [x] **Deployment:** Supabase PostgreSQL + Render API + Vercel Frontend *(In Verification)*
+- [x] **Deployment:** Supabase PostgreSQL + Render API + Vercel Frontend *(Live & End-to-End Verified)*
 
 ---
 
 ## Known Errors
 
-- None. (`npm run test --workspace=@smart-dairy/api`: 14/14 passed; `npm run build`: 0 errors.)
+- None. (`npm run test --workspace=@smart-dairy/api`: 14/14 passed; `npm run build`: 0 errors; live end-to-end QA across all 4 portals passed on `https://smart-dairy-five.vercel.app` & `https://smart-dairy-api-tpkr.onrender.com`.)
 
 ---
 

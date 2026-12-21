@@ -11,6 +11,14 @@ import {
 } from '@/lib/api';
 
 export default function SubscriptionsPage() {
+  return (
+    <RoleGuard allowedRoles={['CUSTOMER']} portalName="Customer Subscriptions">
+      <SubscriptionsContent />
+    </RoleGuard>
+  );
+}
+
+function SubscriptionsContent() {
   const [subscriptions, setSubscriptions] = useState<CustomerSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,8 +41,7 @@ export default function SubscriptionsPage() {
   }, [loadSubs]);
 
   return (
-    <RoleGuard allowedRoles={['CUSTOMER']} portalName="Customer Subscriptions">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--sd-forest)]">My Subscriptions</h1>
@@ -166,6 +173,5 @@ export default function SubscriptionsPage() {
           </div>
         )}
       </div>
-    </RoleGuard>
   );
 }

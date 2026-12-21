@@ -12,6 +12,14 @@ import {
 type DeliveryTab = 'active' | 'history';
 
 export default function DeliveryPortalPage() {
+  return (
+    <RoleGuard allowedRoles={['DELIVERY']} portalName="Delivery Team Portal">
+      <DeliveryPortalContent />
+    </RoleGuard>
+  );
+}
+
+function DeliveryPortalContent() {
   const [tab, setTab] = useState<DeliveryTab>('active');
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,8 +66,7 @@ export default function DeliveryPortalPage() {
   const visible = tab === 'active' ? activeOrders : historyOrders;
 
   return (
-    <RoleGuard allowedRoles={['DELIVERY']} portalName="Delivery Team Portal">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <div className="rounded-2xl border border-[var(--sd-border)] bg-white p-6 shadow-xs sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -211,6 +218,5 @@ export default function DeliveryPortalPage() {
           )}
         </div>
       </div>
-    </RoleGuard>
   );
 }
