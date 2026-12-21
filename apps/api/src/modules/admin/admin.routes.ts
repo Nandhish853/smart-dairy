@@ -801,8 +801,8 @@ adminRouter.patch('/orders/:id/assign-delivery', async (req: AuthenticatedReques
 
     const updated = await client.query(
       `UPDATE orders
-       SET assigned_delivery_id = $1,
-           order_status = CASE WHEN order_status = 'PLACED' AND $1 IS NOT NULL THEN 'CONFIRMED' ELSE order_status END,
+       SET assigned_delivery_id = $1::uuid,
+           order_status = CASE WHEN order_status = 'PLACED' AND $1::uuid IS NOT NULL THEN 'CONFIRMED' ELSE order_status END,
            updated_at = NOW()
        WHERE id = $2
        RETURNING *`,

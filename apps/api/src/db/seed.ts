@@ -51,8 +51,8 @@ async function seedSuperAdmin() {
 
     await pool.query(
       `INSERT INTO audit_logs (actor_id, actor_role, action, entity_type, entity_id, metadata)
-       VALUES ($1, 'SUPER_ADMIN', 'SEED_SUPER_ADMIN', 'user', $1, $2)`,
-      [inserted.rows[0].id, JSON.stringify({ email })],
+       VALUES ($1, 'SUPER_ADMIN', 'SEED_SUPER_ADMIN', 'user', $2, $3)`,
+      [inserted.rows[0].id, String(inserted.rows[0].id), JSON.stringify({ email })],
     );
 
     console.log(`Created Super Admin account: ${email}`);

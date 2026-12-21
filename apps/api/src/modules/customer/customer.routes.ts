@@ -829,8 +829,8 @@ customerRouter.post('/orders', async (req: AuthenticatedRequest, res) => {
 
       await client.query(
         `UPDATE products
-         SET stock_quantity = $1,
-             status = CASE WHEN $1 = 0 THEN 'OUT_OF_STOCK' ELSE status END,
+         SET stock_quantity = $1::numeric,
+             status = CASE WHEN $1::numeric = 0 THEN 'OUT_OF_STOCK' ELSE status END,
              updated_at = NOW()
          WHERE id = $2`,
         [newStock, productId],
