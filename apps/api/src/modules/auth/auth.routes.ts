@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { pool } from '../../db/pool.js';
 import { requireAuth, type AuthenticatedRequest } from '../../middleware/auth.js';
@@ -192,6 +192,7 @@ authRouter.post('/register', authRateLimiter, async (req, res) => {
       success: true,
       data: {
         user: toSafeUser(user),
+        accessToken,
       },
     });
   } catch (err) {
@@ -287,6 +288,7 @@ authRouter.post('/login', authRateLimiter, async (req, res) => {
       success: true,
       data: {
         user: toSafeUser(user),
+        accessToken,
       },
     });
   } catch (err) {
@@ -367,7 +369,7 @@ authRouter.post('/refresh', async (req, res) => {
       getAuthCookieOptions(7 * 24 * 60 * 60 * 1000),
     );
 
-    res.json({ success: true, data: { user: toSafeUser(user) } });
+    res.json({ success: true, data: { user: toSafeUser(user), accessToken: newAccessToken } });
   } catch {
     res.status(401).json({
       success: false,

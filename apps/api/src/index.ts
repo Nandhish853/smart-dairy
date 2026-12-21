@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { env } from './config/env.js';
+import { allowedOrigins, env } from './config/env.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
@@ -13,12 +13,24 @@ import { deliveryRouter } from './modules/delivery/delivery.routes.js';
 import { requireAuth, requireRole, type AuthenticatedRequest } from './middleware/auth.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Security headers & CORS
 app.use(helmet());
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true,
   }),
 );

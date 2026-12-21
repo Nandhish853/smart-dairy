@@ -12,6 +12,7 @@ import {
   createAdminDeliveryPartner,
   createAdminExpense,
   createAdminProduct,
+  downloadAdminOrdersCsv,
   fetchAdminAuditLogs,
   fetchAdminCategories,
   fetchAdminCombos,
@@ -23,7 +24,6 @@ import {
   fetchAdminOrders,
   fetchAdminOverview,
   fetchAdminProducts,
-  getAdminOrdersCsvUrl,
   toggleAdminCombo,
   toggleAdminCoupon,
   updateAdminOrderStatus,
@@ -1048,14 +1048,17 @@ export default function AdminPortalPage() {
                 <h2 className="text-base font-bold text-[var(--sd-forest)]">
                   Financial Control (Revenue vs. Cost vs. Net Profit)
                 </h2>
-                <a
-                  href={getAdminOrdersCsvUrl()}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadAdminOrdersCsv().catch((err) =>
+                      setError((err as Error).message),
+                    )
+                  }
                   className="rounded-xl bg-[var(--sd-forest)] px-4 py-2 text-xs font-semibold text-white"
                 >
                   Download Orders CSV (Excel)
-                </a>
+                </button>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -35,16 +35,25 @@ export interface HealthResponse {
   };
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+
+// Short-lived access token kept strictly in memory (never written to localStorage)
+// as a cross-origin fallback alongside HttpOnly cookies.
+let inMemoryAccessToken: string | null = null;
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+    headers,
     cache: 'no-store',
   });
 
@@ -70,7 +79,7 @@ export async function fetchApiHealth(): Promise<HealthResponse> {
   return res.json() as Promise<HealthResponse>;
 }
 
-export function registerUser(payload: {
+export async function registerUser(payload: {
   fullName: string;
   email: string;
   phone?: string;
@@ -80,29 +89,46 @@ export function registerUser(payload: {
   farmName?: string;
   farmLocation?: string;
 }) {
-  return apiRequest<{ user: SafeUser }>('/api/v1/auth/register', {
+  const data = await apiRequest<{ user: SafeUser; accessToken?: string }>('/api/v1/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (data.accessToken) inMemoryAccessToken = data.accessToken;
+  return { user: data.user };
 }
 
-export function loginUser(payload: { email: string; password: string }) {
-  return apiRequest<{ user: SafeUser }>('/api/v1/auth/login', {
+export async function loginUser(payload: { email: string; password: string }) {
+  const data = await apiRequest<{ user: SafeUser; accessToken?: string }>('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  if (data.accessToken) inMemoryAccessToken = data.accessToken;
+  return { user: data.user };
 }
 
-export function logoutUser() {
+export async function logoutUser() {
+  inMemoryAccessToken = null;
   return apiRequest<{ loggedOut: boolean }>('/api/v1/auth/logout', {
     method: 'POST',
   });
 }
 
-export function fetchCurrentUser() {
-  return apiRequest<{ user: SafeUser; farmerProfile: FarmerProfileSummary | null }>(
-    '/api/v1/auth/me',
-  );
+export async function fetchCurrentUser() {
+  try {
+    return await apiRequest<{ user: SafeUser; farmerProfile: FarmerProfileSummary | null }>(
+      '/api/v1/auth/me',
+    );
+  } catch {
+    // Try rotating via HttpOnly refresh cookie if in-memory access token is absent
+    const refreshed = await apiRequest<{ user: SafeUser; accessToken?: string }>(
+      '/api/v1/auth/refresh',
+      { method: 'POST' },
+    );
+    if (refreshed.accessToken) inMemoryAccessToken = refreshed.accessToken;
+    return apiRequest<{ user: SafeUser; farmerProfile: FarmerProfileSummary | null }>(
+      '/api/v1/auth/me',
+    );
+  }
 }
 
 // --- Super Admin APIs ---
@@ -833,6 +859,26 @@ export function fetchAdminFinancialReport() {
   return apiRequest<FinancialReport>('/api/v1/admin/reports/financial');
 }
 
-export function getAdminOrdersCsvUrl() {
-  return `${API_BASE}/api/v1/admin/reports/orders.csv`;
+export async function downloadAdminOrdersCsv() {
+  const headers: Record<string, string> = {};
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`;
+  }
+  const res = await fetch(`${API_BASE}/api/v1/admin/reports/orders.csv`, {
+    credentials: 'include',
+    headers,
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error('Could not download CSV report.');
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'smart-dairy-orders-report.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
 }

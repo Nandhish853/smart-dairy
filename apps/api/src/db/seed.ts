@@ -1,18 +1,33 @@
 import { pool } from './pool.js';
+import { env } from '../config/env.js';
 import { hashPassword } from '../utils/auth.js';
 
 /**
  * Seeds the initial Super Admin account if it does not already exist.
+ * Refuses default/weak credentials when NODE_ENV=production.
  */
 async function seedSuperAdmin() {
   if (!pool) {
-    console.error('ERROR: DATABASE_URL is not set in apps/api/.env.');
+    console.error('ERROR: DATABASE_URL is not set.');
     process.exit(1);
   }
 
-  const email = (process.env.SEED_ADMIN_EMAIL || 'admin@smartdairy.local').toLowerCase().trim();
-  const password = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe123!';
+  const email = (process.env.SEED_ADMIN_EMAIL || '').toLowerCase().trim() || 'admin@smartdairy.local';
+  const password = process.env.SEED_ADMIN_PASSWORD || '';
   const fullName = process.env.SEED_ADMIN_NAME || 'Smart Dairy Super Admin';
+
+  if (env.NODE_ENV === 'production') {
+    if (!process.env.SEED_ADMIN_EMAIL || email.endsWith('.local')) {
+      console.error('ERROR: Set a real SEED_ADMIN_EMAIL for production.');
+      process.exit(1);
+    }
+    if (password.length < 12 || password === 'ChangeMe123!') {
+      console.error('ERROR: SEED_ADMIN_PASSWORD must be at least 12 characters and not a default password in production.');
+      process.exit(1);
+    }
+  }
+
+  const effectivePassword = password || 'ChangeMe123!';
 
   try {
     const existing = await pool.query<{ id: string }>(
@@ -25,7 +40,7 @@ async function seedSuperAdmin() {
       return;
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await hashPassword(effectivePassword);
 
     const inserted = await pool.query<{ id: string }>(
       `INSERT INTO users (full_name, email, password_hash, role, status, preferred_language)
